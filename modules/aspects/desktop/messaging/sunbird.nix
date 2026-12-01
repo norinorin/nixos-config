@@ -7,11 +7,11 @@
   den.aspects.sunbird = {
     homeManager = {pkgs, ...}: let
       pname = "sunbird";
-      version = "2233";
+      version = "gbd95647";
 
       src = pkgs.fetchurl {
         url = "https://dl.redeem.saarland/desktop/${version}/linux-x64.AppImage";
-        sha256 = "73808ee53da2ef0dc984571840bec0ed3311fa9e2ef1236ca01c5cd82f559abe";
+        sha256 = "8c4cb5773e34e8d5c5116d8e821ccc51e6c1978636704f2143600636142b059c";
       };
 
       libphoenix = pkgs.rustPlatform.buildRustPackage {
@@ -21,7 +21,7 @@
         cargoLock = {
           lockFile = "${inputs.sunbird}/Cargo.lock";
           outputHashes = {
-            "sunhook-sys-0.1.0" = "sha256-V1vYZAFTqADDx/goOTxypVBaY82btnPiC862OY9uat0=";
+            "sunhook-sys-0.1.0" = "sha256-Z8UKXlsj8iEl53wKSglV8RmFXtBK+hkdhoQbIOeGJhA=";
           };
         };
         buildAndTestSubdir = "crates/loader";

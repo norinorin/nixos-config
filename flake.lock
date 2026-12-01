@@ -1305,11 +1305,11 @@
     "sunbird": {
       "flake": false,
       "locked": {
-        "lastModified": 1795713454,
-        "narHash": "sha256-qbhuihUV0sN9Ej38/A4N0SoGRR1EyIAjKKU1twt3ZGM=",
+        "lastModified": 1796082648,
+        "narHash": "sha256-QOBjJWrmH3US4ymHhjgfhusDmpsPKYQ9MqmZviko8+w=",
         "owner": "sunbird-tools",
         "repo": "sunbird",
-        "rev": "8559cbeeea56a430605217b065a7f020ff72fe4b",
+        "rev": "09d8b2418d00e3320407f8b59b6fbc71e1c5f7e3",
         "type": "github"
       },
       "original": {
