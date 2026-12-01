@@ -14,6 +14,18 @@
         sha256 = "8c4cb5773e34e8d5c5116d8e821ccc51e6c1978636704f2143600636142b059c";
       };
 
+      cargoLockData = builtins.fromTOML (builtins.readFile "${inputs.sunbird}/Cargo.lock");
+      sunhookPkg = pkgs.lib.findFirst (p: p.name == "sunhook-sys") null cargoLockData.package;
+      sunhookRev = pkgs.lib.last (pkgs.lib.splitString "#" sunhookPkg.source);
+
+      sunhook = pkgs.fetchFromGitHub {
+        owner = "sunbird-tools";
+        repo = "sunhook";
+        rev = sunhookRev;
+        fetchSubmodules = true;
+        hash = "sha256-Z8UKXlsj8iEl53wKSglV8RmFXtBK+hkdhoQbIOeGJhA=";
+      };
+
       libphoenix = pkgs.rustPlatform.buildRustPackage {
         pname = "libphoenix";
         version = inputs.sunbird.shortRev or "0-unstable";
@@ -31,12 +43,17 @@
         nativeBuildInputs = [
           pkgs.pkg-config
           pkgs.cmake
+          pkgs.clang
           pkgs.rustPlatform.bindgenHook
         ];
 
         buildInputs = [
           pkgs.sqlite
         ];
+
+        preBuild = ''
+          ln -s ${sunhook}/shadowhook "$NIX_BUILD_TOP/shadowhook"
+        '';
 
         installPhase = ''
           runHook preInstall
