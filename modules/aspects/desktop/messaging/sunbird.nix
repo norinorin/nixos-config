@@ -16,7 +16,7 @@
 
       libphoenix = pkgs.rustPlatform.buildRustPackage {
         pname = "libphoenix";
-        version = "0-unstable";
+        version = inputs.sunbird.shortRev or "0-unstable";
         src = inputs.sunbird;
         cargoLock = {
           lockFile = "${inputs.sunbird}/Cargo.lock";
