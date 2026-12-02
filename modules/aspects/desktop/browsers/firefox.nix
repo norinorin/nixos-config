@@ -115,8 +115,8 @@
         "browser.newtabpage.activity-stream.showSponsoredTopSites" = false;
         "browser.tabs.insertAfterCurrent" = true;
         "browser.tabs.unloadOnLowMemory" = true;
-        "network.trr.mode" = 3;
-        "network.trr.url" = "https://mozilla.cloudflare-dns.com/dns-query";
+        # use dnscrypt so it doesn't break warp tunnel rules
+        "network.trr.mode" = 5;
         "layout.css.devPixelsPerPx" = 0.75;
         "sidebar.revamp" = true;
         "sidebar.verticalTabs" = true;
