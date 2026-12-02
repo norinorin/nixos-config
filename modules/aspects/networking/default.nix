@@ -47,7 +47,7 @@
         resolved = {
           enable = true;
           settings.Resolve = {
-            DNS = ["127.0.0.1" "::1"];
+            DNS = ["127.0.0.1"];
             FallbackDNS = [];
             Domains = ["~."];
             # let dnscrypt handle dnssec
