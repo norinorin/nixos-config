@@ -7,23 +7,24 @@
   den.aspects.sunbird = {
     homeManager = {pkgs, ...}: let
       pname = "sunbird";
-      version = "gbd95647";
+      version = "gef01fa9";
 
       src = pkgs.fetchurl {
         url = "https://dl.redeem.saarland/desktop/${version}/linux-x64.AppImage";
-        sha256 = "8c4cb5773e34e8d5c5116d8e821ccc51e6c1978636704f2143600636142b059c";
+        sha256 = "7e7680a32883220320924fa1b086624b41de2303f8e218d21f86723fc916d359";
       };
 
       cargoLockData = builtins.fromTOML (builtins.readFile "${inputs.sunbird}/Cargo.lock");
       sunhookPkg = pkgs.lib.findFirst (p: p.name == "sunhook-sys") null cargoLockData.package;
       sunhookRev = pkgs.lib.last (pkgs.lib.splitString "#" sunhookPkg.source);
+      sunhookHash = "sha256-DDl7wkC1p04rqQ14dV9cfcIkygufzZWEA+T9m1i9TBU=";
 
       sunhook = pkgs.fetchFromGitHub {
         owner = "sunbird-tools";
         repo = "sunhook";
         rev = sunhookRev;
         fetchSubmodules = true;
-        hash = "sha256-Z8UKXlsj8iEl53wKSglV8RmFXtBK+hkdhoQbIOeGJhA=";
+        hash = sunhookHash;
       };
 
       libphoenix = pkgs.rustPlatform.buildRustPackage {
@@ -33,7 +34,7 @@
         cargoLock = {
           lockFile = "${inputs.sunbird}/Cargo.lock";
           outputHashes = {
-            "sunhook-sys-0.1.0" = "sha256-Z8UKXlsj8iEl53wKSglV8RmFXtBK+hkdhoQbIOeGJhA=";
+            "sunhook-sys-0.1.0" = sunhookHash;
           };
         };
         buildAndTestSubdir = "crates/loader";
