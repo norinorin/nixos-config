@@ -22,9 +22,9 @@
         subnet="''${gateway%.*}.0/24"
 
         if [ "$(id -u)" -eq 0 ]; then
-          ${pkgs.iproute2}/bin/ip rule del from "$subnet" lookup main priority 100 2>/dev/null || true
+          ${pkgs.iproute2}/bin/ip rule del from "$subnet" lookup main priority 10 2>/dev/null || true
           if [ "''${NO_VPN_BYPASS:-0}" != "1" ]; then
-            ${pkgs.iproute2}/bin/ip rule add from "$subnet" lookup main priority 100
+            ${pkgs.iproute2}/bin/ip rule add from "$subnet" lookup main priority 10
           fi
         fi
 
