@@ -88,7 +88,7 @@
                     file_off = target_vma - p_vaddr + p_offset
                     break
 
-            assert file_off is not None, "Could not map VMA 0x13c73109 to file offset"
+            assert file_off is not None, f"Could not map VMA {hex(target_vma)} to file offset"
             orig = bytes.fromhex("0f84c1faffff")  # je 0x13c72bd0
             patch = bytes.fromhex("e9c2faffff90") # jmp 0x13c72bd0; nop
             assert data[file_off:file_off + 6] == orig, f"Unexpected bytes: {data[file_off:file_off + 6].hex()}"
