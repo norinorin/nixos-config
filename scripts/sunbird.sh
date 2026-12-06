@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-BIN="$(nix-store -qR ./result | grep -m1 -E -- '-sunbird-([^-]+-extracted|patched)$')/usr/bin/discord-phoenix"
+VER="$(nix eval --raw "$REPO_ROOT#sunbird.version" 2>/dev/null)"
+BIN="/nix/store/$(ls /nix/store | grep -m1 -E -- "^[a-z0-9]+-sunbird-${VER}-extracted$")/usr/bin/discord-phoenix"
 nix shell nixpkgs#python3 -c python3 - "$BIN" <<'PY'
 import re, struct, sys
 
