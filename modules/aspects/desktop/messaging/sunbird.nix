@@ -1,18 +1,18 @@
 {inputs, ...}: let
   mkSunbird = pkgs: let
     pname = "sunbird";
-    version = "gef01fa9";
+    version = "gd033504";
     enableBufferingPatch = true;
 
     src = pkgs.fetchurl {
-      url = "https://dl.redeem.saarland/desktop/${version}/linux-x64.AppImage";
-      sha256 = "7e7680a32883220320924fa1b086624b41de2303f8e218d21f86723fc916d359";
+      url = "https://dl.redeem.saarland/desktop/${version}/discord-phoenix-linux-x64.AppImage";
+      sha256 = "340a8c0c2cb2914dbae7f2f2448ae5851bc569dac61bee999da9358e11bf7724";
     };
 
     cargoLockData = builtins.fromTOML (builtins.readFile "${inputs.sunbird}/Cargo.lock");
     sunhookPkg = pkgs.lib.findFirst (p: p.name == "sunhook-sys") null cargoLockData.package;
     sunhookRev = pkgs.lib.last (pkgs.lib.splitString "#" sunhookPkg.source);
-    sunhookHash = "sha256-DDl7wkC1p04rqQ14dV9cfcIkygufzZWEA+T9m1i9TBU=";
+    sunhookHash = "sha256-h/p1DNJd2gfhzq351GmE03WPmHyIEtfkspYdRi4NB8g=";
 
     sunhook = pkgs.fetchFromGitHub {
       owner = "sunbird-tools";
@@ -78,7 +78,7 @@
             e_phoff = struct.unpack_from("<Q", data, 32)[0]
             e_phentsize, e_phnum = struct.unpack_from("<HH", data, 54)
 
-            target_vma = 0x13c73109
+            target_vma = 0xf8f3249
             file_off = None
             for i in range(e_phnum):
                 p_type, _, p_offset, p_vaddr, _, p_filesz, _, _ = struct.unpack_from(
@@ -89,8 +89,8 @@
                     break
 
             assert file_off is not None, f"Could not map VMA {hex(target_vma)} to file offset"
-            orig = bytes.fromhex("0f84c1faffff")  # je 0x13c72bd0
-            patch = bytes.fromhex("e9c2faffff90") # jmp 0x13c72bd0; nop
+            orig = bytes.fromhex("0f842dfbffff")
+            patch = bytes.fromhex("e92efbffff90")
             assert data[file_off:file_off + 6] == orig, f"Unexpected bytes: {data[file_off:file_off + 6].hex()}"
 
             f.seek(file_off)
