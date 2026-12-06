@@ -67,13 +67,24 @@
         inherit pname version src;
       };
 
-      extraLibs = p: [
-        p.libva
-        p.vulkan-loader
-        p.wayland
-        p.libxkbcommon
-        p.libglvnd
+      gstPlugins = with pkgs.gst_all_1; [
+        gstreamer
+        gst-plugins-base
+        gst-plugins-good
+        gst-plugins-bad
+        gst-plugins-ugly
+        gst-libav
       ];
+
+      extraLibs = p:
+        [
+          p.libva
+          p.vulkan-loader
+          p.wayland
+          p.libxkbcommon
+          p.libglvnd
+        ]
+        ++ gstPlugins;
 
       desktopItem = pkgs.makeDesktopItem {
         name = "sunbird";
@@ -94,6 +105,9 @@
           export SUNBIRD_GATE_ONLY=1
           shift
         done
+
+        export LIBVA_DRIVERS_PATH="/run/opengl-driver/lib/dri"
+        export GST_PLUGIN_SYSTEM_PATH_1_0="${pkgs.lib.makeSearchPathOutput "lib" "lib/gstreamer-1.0" gstPlugins}"
 
         export LD_PRELOAD="${libphoenix}/lib/libphoenix.so''${LD_PRELOAD:+:$LD_PRELOAD}"
         exec ${appimageContents}/AppRun "$@"
