@@ -6,7 +6,11 @@
   den.default = {
     nixos = {pkgs, ...}: {
       time.timeZone = "Asia/Jakarta";
-      nix.settings.experimental-features = ["nix-command" "flakes"];
+      nix.settings = {
+        max-jobs = 2;
+        cores = 4;
+        experimental-features = ["nix-command" "flakes"];
+      };
       environment.systemPackages = with pkgs; [git helix];
       system.stateVersion = "25.11";
       nixpkgs.config.allowUnfree = true;
