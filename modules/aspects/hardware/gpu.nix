@@ -2,6 +2,12 @@
   den.aspects.gpu = {
     includes = [den.aspects.chaotic];
 
+    nixos = {pkgs, ...}: {
+      environment.systemPackages = [
+        pkgs.nvtop
+      ];
+    };
+
     provides.nvidiaHybrid = {
       nixos = {
         config,
@@ -9,15 +15,6 @@
         lib,
         ...
       }: {
-        environment.systemPackages = [
-          (pkgs.callPackage
-            (pkgs.path + "/pkgs/tools/system/nvtop/build-nvtop.nix")
-            {
-              intel = true;
-              nvidia = true;
-            })
-        ];
-
         # https://discourse.nixos.org/t/why-nixos-using-dgpu-instead-of-igpu/73973/2
         # dunno if this is still needed, but I'll just keep it here
         services.graphical-desktop.enable = true;
