@@ -30,7 +30,6 @@
               enableStreamQualityBypass = true;
             };
             fixSpotifyEmbeds.enable = true;
-            fixYoutubeEmbeds.enable = true;
             gameActivityToggle.enable = true;
             messageLatency.enable = true;
             messageLogger.enable = true;
