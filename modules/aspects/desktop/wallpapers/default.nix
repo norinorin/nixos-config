@@ -23,17 +23,19 @@
         Service = {
           WorkingDirectory = "%h/Pictures/Wallpapers";
           Type = "simple";
-          ExecStartPre = ''
-            ${pkgs.coreutils}/bin/mkdir -p %h/Pictures/WallpapersFiltered %h/.cache/wallpaper-fuse
-          '';
+          ExecStartPre = [
+            "-${pkgs.fuse3}/bin/fusermount3 -uz %h/Pictures/WallpapersFiltered"
+            "${pkgs.coreutils}/bin/mkdir -p %h/Pictures/WallpapersFiltered %h/.cache/wallpaper-fuse"
+          ];
           ExecStart = ''
             ${pythonEnv}/bin/python3 fuse_daemon.py \
               ./ \
               %h/Pictures/WallpapersFiltered \
               %h/.cache/wallpaper-fuse
           '';
-          ExecStop = "${pkgs.fuse}/bin/fusermount -u %h/Pictures/WallpapersFiltered";
+          ExecStopPost = "-${pkgs.fuse3}/bin/fusermount3 -uz %h/Pictures/WallpapersFiltered";
           Restart = "on-failure";
+          RestartSec = 1;
         };
 
         Install = {
