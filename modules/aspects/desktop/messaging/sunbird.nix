@@ -1,37 +1,57 @@
 {inputs, ...}: let
-  mkSunbird = pkgs: let
+  mkSunbird = {
+    pkgs,
+    # haven't tested arm64 so...
+    enableBufferingPatch ? pkgs.stdenv.hostPlatform.isx86_64,
+    dotfilesDir ? null,
+  }: let
+    inherit (pkgs) lib;
+    inherit (pkgs.stdenv) hostPlatform;
     pname = "sunbird";
-    version = "gd033504";
-    enableBufferingPatch = true;
+
+    platformKey = "${hostPlatform.parsed.kernel.name}-${hostPlatform.parsed.cpu.name}";
+    pins = lib.importJSON ./discord-pin.json;
+    pin =
+      pins.${platformKey}
+      or (throw "No Discord pin found for ${platformKey} in discord-pin.json");
+    inherit (pin) version;
+
+    # no access to darwin atm so only linux packaging
+    supportedPlatforms =
+      map (k: "${lib.removePrefix "linux-" k}-linux")
+      (lib.filter (lib.hasPrefix "linux-") (builtins.attrNames pins));
+
+    flakeStorePrefix = "${builtins.toString (inputs.self or ./.)}/";
+    pinStoreStr = builtins.toString ./discord-pin.json;
+    relPin =
+      if lib.hasPrefix flakeStorePrefix pinStoreStr
+      then lib.removePrefix flakeStorePrefix pinStoreStr
+      else "";
 
     src = pkgs.fetchurl {
-      url = "https://dl.redeem.saarland/desktop/${version}/discord-phoenix-linux-x64.AppImage";
-      sha256 = "340a8c0c2cb2914dbae7f2f2448ae5851bc569dac61bee999da9358e11bf7724";
+      inherit (pin) url sha256;
     };
 
-    cargoLockData = builtins.fromTOML (builtins.readFile "${inputs.sunbird}/Cargo.lock");
-    sunhookPkg = pkgs.lib.findFirst (p: p.name == "sunhook-sys") null cargoLockData.package;
-    sunhookRev = pkgs.lib.last (pkgs.lib.splitString "#" sunhookPkg.source);
-    sunhookHash = "sha256-h/p1DNJd2gfhzq351GmE03WPmHyIEtfkspYdRi4NB8g=";
-
-    sunhook = pkgs.fetchFromGitHub {
-      owner = "sunbird-tools";
-      repo = "sunhook";
-      rev = sunhookRev;
-      fetchSubmodules = true;
-      hash = sunhookHash;
+    sunbirdRoot = "${inputs.sunbird}";
+    workspace = (lib.importTOML "${sunbirdRoot}/Cargo.toml").workspace;
+    sunhookCrate =
+      lib.findFirst (c: c.name == "sunhook-sys") null
+      (lib.importTOML "${sunbirdRoot}/Cargo.lock").package;
+    sunhook = builtins.fetchGit {
+      url = workspace.dependencies.sunhook-sys.git;
+      rev = lib.last (lib.splitString "#" sunhookCrate.source);
     };
 
     libphoenix = pkgs.rustPlatform.buildRustPackage {
       pname = "libphoenix";
-      version = inputs.sunbird.shortRev or "0-unstable";
+      version = inputs.sunbird.shortRev or workspace.package.version or "0-unstable";
       src = inputs.sunbird;
-      cargoLock = {
-        lockFile = "${inputs.sunbird}/Cargo.lock";
-        outputHashes = {
-          "sunhook-sys-0.1.0" = sunhookHash;
-        };
+
+      cargoDeps = pkgs.rustPlatform.importCargoLock {
+        lockFile = "${sunbirdRoot}/Cargo.lock";
+        allowBuiltinFetchGit = true;
       };
+
       buildAndTestSubdir = "crates/loader";
       cargoBuildFlags = ["--lib"];
       doCheck = false;
@@ -47,8 +67,8 @@
         pkgs.sqlite
       ];
 
-      preBuild = ''
-        ln -s ${sunhook}/shadowhook "$NIX_BUILD_TOP/shadowhook"
+      postUnpack = ''
+        ln -s ${sunhook}/shadowhook shadowhook
       '';
 
       installPhase = ''
@@ -58,50 +78,102 @@
       '';
     };
 
-    appimageContents = pkgs.appimageTools.extract {
-      inherit pname version src;
-    };
+    discordUnpacked =
+      pkgs.runCommand "discord-phoenix-${version}" {
+        nativeBuildInputs = [
+          pkgs.brotli
+          pkgs.gnutar
+        ];
+      } ''
+        mkdir -p "$out"
+        brotli -dc ${src} | tar -xf - -C "$out" --strip-components=1 files
+      '';
 
-    patchedAppDir =
-      pkgs.runCommand "sunbird-patched" {
+    # FIXME: remove this once discord fixes it
+    patchedDiscord =
+      pkgs.runCommand "discord-phoenix-${version}-patched" {
         nativeBuildInputs = [pkgs.python3];
       } ''
-        cp -r ${appimageContents} $out
-        chmod -R u+w $out
+        cp -r ${discordUnpacked} "$out"
+        chmod -R u+w "$out"
 
-        python3 - "$out/usr/bin/discord-phoenix" <<'PY'
-        import struct, sys
+        bin=""
+        for candidate in "$out/bin/discord-phoenix" "$out/bin/DiscordDevelopment"; do
+          if [ -f "$candidate" ]; then
+            bin="$candidate"
+            break
+          fi
+        done
+        [ -n "$bin" ] || { echo "Discord executable not found in $out/bin" >&2; exit 1; }
+
+        python3 - "$bin" <<'PY'
+        import re, struct, sys
 
         path = sys.argv[1]
         with open(path, "r+b") as f:
             data = f.read()
-            e_phoff = struct.unpack_from("<Q", data, 32)[0]
-            e_phentsize, e_phnum = struct.unpack_from("<HH", data, 54)
+            e_phoff, e_shoff = struct.unpack_from("<QQ", data, 32)
+            e_phentsize, e_phnum, e_shentsize, e_shnum, e_shstrndx = struct.unpack_from("<HHHHH", data, 54)
 
-            target_vma = 0xf8f3249
-            file_off = None
-            for i in range(e_phnum):
-                p_type, _, p_offset, p_vaddr, _, p_filesz, _, _ = struct.unpack_from(
-                    "<IIQQQQQQ", data, e_phoff + i * e_phentsize
-                )
-                if p_type == 1 and p_vaddr <= target_vma < p_vaddr + p_filesz:
-                    file_off = target_vma - p_vaddr + p_offset
+            loads = [
+                (p[2], p[3], p[5])
+                for i in range(e_phnum)
+                if (p := struct.unpack_from("<IIQQQQQQ", data, e_phoff + i * e_phentsize))[0] == 1
+            ]
+
+            shstr_off = struct.unpack_from("<Q", data, e_shoff + e_shstrndx * e_shentsize + 24)[0]
+            text_vma = text_off = text_sz = None
+            for i in range(e_shnum):
+                sh_name, _, _, sh_addr, sh_off, sh_size = struct.unpack_from("<IIQQQQ", data, e_shoff + i * e_shentsize)
+                if data[shstr_off + sh_name:data.find(b"\x00", shstr_off + sh_name)] == b".text":
+                    text_vma, text_off, text_sz = sh_addr, sh_off, sh_size
                     break
+            assert text_vma is not None, "Could not find .text section"
 
-            assert file_off is not None, f"Could not map VMA {hex(target_vma)} to file offset"
-            orig = bytes.fromhex("0f842dfbffff")
-            patch = bytes.fromhex("e92efbffff90")
-            assert data[file_off:file_off + 6] == orig, f"Unexpected bytes: {data[file_off:file_off + 6].hex()}"
+            needle = b"video: GStreamer has no http(s) source plugin (souphttpsrc)"
+            str_off = data.find(needle)
+            assert str_off != -1, (
+                "souphttpsrc warning string not found; Discord may have fixed this upstream. "
+                "Try building with enableBufferingPatch = false."
+            )
+            str_vma = next(str_off - off + vaddr for off, vaddr, sz in loads if off <= str_off < off + sz)
 
-            f.seek(file_off)
-            f.write(patch)
+            text = data[text_off:text_off + text_sz]
+            leas = [
+                text_vma + m.start()
+                for m in re.finditer(b"[\x48\x4c]\x8d[\x05\x0d\x15\x1d\x25\x2d\x35\x3d]", text)
+                if text_vma + m.start() + 7 + struct.unpack_from("<i", text, m.start() + 3)[0] == str_vma
+            ]
+            assert leas, "No LEA to souphttpsrc string found"
+
+            patches = []
+            for lea_vma in leas:
+                win_start = max(0, lea_vma - text_vma - 0x70)
+                candidates = [
+                    (win_start + m.start(), struct.unpack_from("<i", text, win_start + m.start() + 2)[0])
+                    for m in re.finditer(b"\x0f\x84", text[win_start:lea_vma - text_vma])
+                    if struct.unpack_from("<i", text, win_start + m.start() + 2)[0] < 0
+                ]
+                if len(candidates) == 1:
+                    patches.append(candidates[0])
+
+            assert len(patches) >= 1, (
+                f"Found {len(leas)} LEA(s) to souphttpsrc ({[hex(v) for v in leas]}), "
+                "but none had a unique backward je in the preceding 0x70 bytes"
+            )
+
+            for j, disp in patches:
+                patch = struct.pack("<Bi", 0xe9, disp + 1) + b"\x90"
+                print(f"Patching {path} at VMA {hex(text_vma + j)}: {text[j:j + 6].hex()} -> {patch.hex()}")
+                f.seek(text_off + j)
+                f.write(patch)
         PY
       '';
 
-    appDir =
+    discordDir =
       if enableBufferingPatch
-      then patchedAppDir
-      else appimageContents;
+      then patchedDiscord
+      else discordUnpacked;
 
     gstPlugins = with pkgs.gst_all_1; [
       gstreamer
@@ -131,6 +203,7 @@
       comment = "Discord Phoenix with Sunbird";
       exec = "sunbird %U";
       icon = "sunbird";
+      startupWMClass = "com.discord.libdiscord";
       terminal = false;
       categories = [
         "Network"
@@ -146,62 +219,170 @@
       done
 
       export LIBVA_DRIVERS_PATH="/run/opengl-driver/lib/dri"
-      export GST_PLUGIN_SYSTEM_PATH_1_0="${pkgs.lib.makeSearchPathOutput "lib" "lib/gstreamer-1.0" gstPlugins}"
+      export GST_PLUGIN_SYSTEM_PATH_1_0="${lib.makeSearchPathOutput "lib" "lib/gstreamer-1.0" gstPlugins}"
       export GST_PLUGIN_SCANNER="${pkgs.gst_all_1.gstreamer.out}/libexec/gstreamer-1.0/gst-plugin-scanner"
       export GIO_EXTRA_MODULES="${pkgs.glib-networking}/lib/gio/modules"
       export SSL_CERT_FILE="${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
 
       export LD_PRELOAD="${libphoenix}/lib/libphoenix.so''${LD_PRELOAD:+:$LD_PRELOAD}"
-      exec ${appDir}/AppRun "$@"
+
+      bin="${discordDir}/bin/discord-phoenix"
+      [ -x "$bin" ] || bin="${discordDir}/bin/DiscordDevelopment"
+      exec "$bin" "$@"
     '';
 
-    sunbird = pkgs.buildFHSEnv (
-      pkgs.appimageTools.defaultFhsEnvArgs
-      // {
-        name = pname;
-        inherit pname version;
+    updateScript = pkgs.writeShellApplication {
+      name = "update-sunbird";
+      runtimeInputs = [
+        pkgs.curl
+        pkgs.git
+        pkgs.jq
+        pkgs.nix
+      ];
+      text = ''
+        rel_pin=${lib.escapeShellArg relPin}
+        configured_dir=${lib.escapeShellArg (
+          if dotfilesDir != null
+          then dotfilesDir
+          else ""
+        )}
 
-        targetPkgs = p:
-          (pkgs.appimageTools.defaultFhsEnvArgs.targetPkgs p)
-          ++ (extraLibs p);
-
-        multiPkgs = p:
-          (pkgs.appimageTools.defaultFhsEnvArgs.multiPkgs p)
-          ++ (extraLibs p);
-
-        runScript = wrapper;
-
-        extraInstallCommands = ''
-          mkdir -p $out/share/applications
-          cp ${desktopItem}/share/applications/* $out/share/applications/
-
-          if [ -e "${appimageContents}/.DirIcon" ]; then
-            install -Dm444 "${appimageContents}/.DirIcon" "$out/share/icons/hicolor/256x256/apps/sunbird.png"
+        find_flake_root() {
+          if [ -n "$configured_dir" ]; then
+            printf '%s\n' "$configured_dir"
+            return
           fi
-        '';
+          if [ -n "''${NH_FLAKE:-}" ] && [ -f "$NH_FLAKE/flake.nix" ]; then
+            printf '%s\n' "$NH_FLAKE"
+            return
+          fi
+          dir="$PWD"
+          while [ "$dir" != "/" ]; do
+            if [ -f "$dir/flake.nix" ]; then
+              printf '%s\n' "$dir"
+              return
+            fi
+            dir=$(dirname "$dir")
+          done
+        }
 
-        meta = {
-          description = "Discord Phoenix preloaded with the Sunbird runtime";
-          platforms = ["x86_64-linux"];
-          mainProgram = "sunbird";
-        };
-      }
-    );
+        flake_dir="$(find_flake_root)"
+
+        if [ -n "''${1:-}" ]; then
+          pin_file="$1"
+        elif [ -n "$rel_pin" ] && [ -n "$flake_dir" ]; then
+          pin_file="$flake_dir/$rel_pin"
+        else
+          pin_file="./discord-pin.json"
+        fi
+
+        if [ ! -d "$(dirname "$pin_file")" ]; then
+          echo "Target directory does not exist: $(dirname "$pin_file")" >&2
+          echo "Pass the target pin path explicitly: update-sunbird /path/to/discord-pin.json" >&2
+          exit 1
+        fi
+
+        channel="''${SUNBIRD_CHANNEL:-stable}"
+        if [ "$channel" = "prerelease" ]; then
+          url="https://assets.sunbird.tools/prerelease/discord.json"
+        else
+          url="https://assets.sunbird.tools/discord.json"
+        fi
+
+        echo "Fetching Discord pins from $url..."
+        json=$(curl -fsSL "$url" || curl -fsSL "https://update.sunbird.tools/discord.json")
+
+        new_pins=$(printf '%s\n' "$json" | jq -e '
+          (.distros // .)
+          | with_entries(
+              select(.value | type == "object" and .version != null and .url != null and .sha256 != null)
+              | .value |= {version, url, sha256}
+            )
+          | select(length > 0)
+        ')
+
+        printf '%s\n' "$new_pins" > "$pin_file"
+        echo "Wrote $pin_file ($(printf '%s' "$new_pins" | jq -r 'keys | join(", ")'))"
+
+        if [ -n "$flake_dir" ] && git -C "$flake_dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+          git -C "$flake_dir" add -N "$pin_file" 2>/dev/null || true
+        fi
+
+        if [ -n "$flake_dir" ] && [ -f "$flake_dir/flake.nix" ]; then
+          nix flake update sunbird --flake "$flake_dir"
+        fi
+      '';
+    };
   in
-    sunbird;
+    assert lib.assertMsg hostPlatform.isLinux "sunbird only packaged for Linux";
+      pkgs.buildFHSEnv (
+        pkgs.appimageTools.defaultFhsEnvArgs
+        // {
+          name = pname;
+          inherit pname version;
+
+          targetPkgs = p:
+            (pkgs.appimageTools.defaultFhsEnvArgs.targetPkgs p)
+            ++ (extraLibs p);
+
+          multiPkgs = p:
+            (pkgs.appimageTools.defaultFhsEnvArgs.multiPkgs p)
+            ++ (extraLibs p);
+
+          runScript = wrapper;
+
+          extraInstallCommands = ''
+            mkdir -p "$out/share/applications"
+            cp ${desktopItem}/share/applications/* "$out/share/applications/"
+
+            icon=$(find "${discordDir}" -maxdepth 4 -iname '*discord*.png' | head -n 1 || true)
+            if [ -n "$icon" ]; then
+              install -Dm444 "$icon" "$out/share/icons/hicolor/256x256/apps/sunbird.png"
+            fi
+          '';
+
+          passthru = {
+            inherit libphoenix discordUnpacked updateScript;
+          };
+
+          meta = {
+            description = "Discord Phoenix preloaded with the Sunbird runtime";
+            platforms = supportedPlatforms;
+            mainProgram = "sunbird";
+          };
+        }
+      );
 in {
   flake-file.inputs.sunbird = {
     url = "github:sunbird-tools/sunbird";
     flake = false;
   };
 
-  perSystem = {pkgs, ...}: {
-    packages.sunbird = mkSunbird pkgs;
+  perSystem = {pkgs, ...}: let
+    sunbird = mkSunbird {inherit pkgs;};
+  in {
+    packages = {
+      inherit sunbird;
+      update-sunbird = sunbird.passthru.updateScript;
+    };
   };
 
   den.aspects.sunbird = {
-    homeManager = {pkgs, ...}: {
-      home.packages = [(mkSunbird pkgs)];
+    homeManager = {
+      pkgs,
+      config,
+      ...
+    }: let
+      sunbird = mkSunbird {
+        inherit pkgs;
+        enableBufferingPatch = true;
+        dotfilesDir = config.dotfilesDirectory or null;
+      };
+    in {
+      home.packages = [
+        sunbird
+        sunbird.passthru.updateScript
+      ];
     };
   };
 }
