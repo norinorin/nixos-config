@@ -202,7 +202,7 @@
       desktopName = "Sunbird";
       comment = "Discord Phoenix with Sunbird";
       exec = "sunbird %U";
-      icon = "sunbird";
+      icon = "com.discord.libdiscord";
       startupWMClass = "com.discord.libdiscord";
       terminal = false;
       categories = [
@@ -335,9 +335,9 @@
             mkdir -p "$out/share/applications"
             cp ${desktopItem}/share/applications/* "$out/share/applications/"
 
-            icon=$(find "${discordDir}" -maxdepth 4 -iname '*discord*.png' | head -n 1 || true)
-            if [ -n "$icon" ]; then
-              install -Dm444 "$icon" "$out/share/icons/hicolor/256x256/apps/sunbird.png"
+            if [ -d "${discordDir}/share/icons" ]; then
+              cp -r "${discordDir}/share/icons" "$out/share/"
+              chmod -R u+w "$out/share/icons"
             fi
           '';
 
