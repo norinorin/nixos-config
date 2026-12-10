@@ -1322,11 +1322,11 @@
     "sunbird": {
       "flake": false,
       "locked": {
-        "lastModified": 1796729032,
-        "narHash": "sha256-joLXzqBfpb9LkuE6qKsNK1hPy2cQ2YaNH8qhrEbSxqY=",
+        "lastModified": 1796973273,
+        "narHash": "sha256-N3G41dCTR22mq75a5/yQxr892KydGYiv46oqjLiasqA=",
         "owner": "sunbird-tools",
         "repo": "sunbird",
-        "rev": "a1d464b4e20278af76f45aa2a37274086bf4a636",
+        "rev": "7d3146ba23fa99908551cddc6645b88bf5c8e550",
         "type": "github"
       },
       "original": {
