@@ -151,6 +151,18 @@
             action = nm "nightlight-toggle";
             hotkey-overlay.title = "Toggle Night Mode";
           };
+          "Print" = {
+            action = nm "screenshot-region" "--annotate" "--no-save-to-file";
+            hotkey-overlay.title = "Screenshot (Region)";
+          };
+          "Shift+Print" = {
+            action = nm "screenshot-annotate" "--no-save-to-file";
+            hotkey-overlay.title = "Screenshot (Fullscreen)";
+          };
+          "Alt+Print" = {
+            action = nm "screenshot-window" "--annotate" "--no-save-to-file";
+            hotkey-overlay.title = "Screenshot (Window)";
+          };
         };
       };
     };

@@ -382,10 +382,6 @@
             "Mod+Shift+Z".action = switch-focus-between-floating-and-tiling;
             "Mod+W".action = toggle-column-tabbed-display;
 
-            "Print".action.screenshot = [];
-            "Ctrl+Print".action = spawn "sh" "-c" "grim - | wl-copy";
-            "Alt+Print".action.screenshot-window = [];
-
             "Mod+Escape" = {
               allow-inhibiting = false;
               action = toggle-keyboard-shortcuts-inhibit;
