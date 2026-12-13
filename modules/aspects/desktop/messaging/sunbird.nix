@@ -235,6 +235,20 @@
       mimeTypes = ["x-scheme-handler/discord"];
     };
 
+    gateDesktopItem = pkgs.makeDesktopItem {
+      name = "sunbird-gate-only";
+      desktopName = "Sunbird (access gate only)";
+      comment = "Discord Phoenix past the access gate, without plugins";
+      exec = "sunbird --no-runtime %U";
+      icon = "com.discord.libdiscord";
+      startupWMClass = "com.discord.libdiscord";
+      terminal = false;
+      categories = [
+        "Network"
+        "InstantMessaging"
+      ];
+    };
+
     wrapper = pkgs.writeShellScript "sunbird-wrapper" ''
       while [ "''${1:-}" = "--no-runtime" ] || [ "''${1:-}" = "--gate-only" ]; do
         export SUNBIRD_GATE_ONLY=1
@@ -380,6 +394,7 @@
           extraInstallCommands = ''
             mkdir -p "$out/share/applications"
             cp ${desktopItem}/share/applications/* "$out/share/applications/"
+            cp ${gateDesktopItem}/share/applications/* "$out/share/applications/"
 
             if [ -d "${discordDir}/share/icons" ]; then
               cp -r "${discordDir}/share/icons" "$out/share/"
