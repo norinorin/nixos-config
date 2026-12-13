@@ -256,6 +256,10 @@
               name = "markdown";
               auto-format = true;
               language-servers = ["marksman" "mpls"];
+              formatter = {
+                command = lib.getExe pkgs.dprint;
+                args = ["fmt" "--stdin" "markdown"];
+              };
               soft-wrap.enable = true;
             }
             {
