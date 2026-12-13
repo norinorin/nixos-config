@@ -9,11 +9,13 @@
         enable = true;
         compressor = "zstd";
         zpool = "zsmalloc";
-        maxPoolPercent = 30;
-        shrinkerEnabled = true;
+        maxPoolPercent = 40;
+        shrinkerEnabled = false;
       };
       boot.kernel.sysctl = {
-        "vm.swappiness" = 100;
+        "vm.swappiness" = 40;
+        "vm.page-cluster" = 0;
+        "vm.watermark_boost_factor" = 0;
         "vm.max_map_count" = 2147483642;
       };
       boot.supportedFilesystems = ["ntfs"];
