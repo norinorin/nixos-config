@@ -49,7 +49,6 @@
       boot
       gc
       hibernation
-      swap
       virt
       x11
       ime
