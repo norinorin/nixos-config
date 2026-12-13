@@ -9,17 +9,40 @@
     inherit (pkgs.stdenv) hostPlatform;
     pname = "sunbird";
 
+    # no access to darwin atm so only linux packaging
+    nixPlatforms = [
+      "x86_64-linux"
+      "aarch64-linux"
+    ];
+
+    discordPlatforms =
+      map (
+        sys: let
+          p = lib.systems.elaborate sys;
+          key = "${p.parsed.kernel.name}-${p.parsed.cpu.name}";
+          plat =
+            if p.isLinux
+            then "linux"
+            else if p.isDarwin
+            then "osx"
+            else throw "Unsupported OS: ${sys}";
+          arch =
+            {
+              x86_64 = "x64";
+              aarch64 = "arm64";
+            }.${
+              p.parsed.cpu.name
+            } or (throw "Unsupported CPU: ${p.parsed.cpu.name}");
+        in "${key}:${plat}:${arch}"
+      )
+      nixPlatforms;
+
     platformKey = "${hostPlatform.parsed.kernel.name}-${hostPlatform.parsed.cpu.name}";
     pins = lib.importJSON ./discord-pin.json;
     pin =
       pins.${platformKey}
       or (throw "No Discord pin found for ${platformKey} in discord-pin.json");
     inherit (pin) version;
-
-    # no access to darwin atm so only linux packaging
-    supportedPlatforms =
-      map (k: "${lib.removePrefix "linux-" k}-linux")
-      (lib.filter (lib.hasPrefix "linux-") (builtins.attrNames pins));
 
     flakeStorePrefix = "${builtins.toString (inputs.self or ./.)}/";
     pinStoreStr = builtins.toString ./discord-pin.json;
@@ -282,24 +305,47 @@
           exit 1
         fi
 
-        channel="''${SUNBIRD_CHANNEL:-stable}"
-        if [ "$channel" = "prerelease" ]; then
-          url="https://assets.sunbird.tools/prerelease/discord.json"
+        discord_channel="''${DISCORD_CHANNEL:-}"
+        if [ -n "$discord_channel" ]; then
+          echo "Fetching Discord '$discord_channel' manifests from updates.discord.com..."
+          new_pins='{}'
+          for pair in ${lib.escapeShellArgs discordPlatforms}; do
+            IFS=':' read -r key plat arch <<< "$pair"
+            manifest_url="https://updates.discord.com/distributions/phoenix/manifests/latest?platform=$plat&arch=$arch&channel=$discord_channel"
+            if manifest=$(curl -fsSL "$manifest_url" 2>/dev/null); then
+              entry=$(printf '%s\n' "$manifest" | jq -e '
+                .full
+                | {
+                    version: (.host_version | map(tostring) | join(".")),
+                    url: .url,
+                    sha256: .package_sha256
+                  }
+                | select(.version != "" and .url != null and .sha256 != null)
+              ') || continue
+              new_pins=$(printf '%s\n' "$new_pins" | jq --arg k "$key" --argjson v "$entry" '. + {($k): $v}')
+            fi
+          done
+          printf '%s\n' "$new_pins" | jq -e 'length > 0' >/dev/null
         else
-          url="https://assets.sunbird.tools/discord.json"
+          channel="''${SUNBIRD_CHANNEL:-stable}"
+          if [ "$channel" = "prerelease" ]; then
+            url="https://assets.sunbird.tools/prerelease/discord.json"
+          else
+            url="https://assets.sunbird.tools/discord.json"
+          fi
+
+          echo "Fetching Discord pins from $url..."
+          json=$(curl -fsSL "$url" || curl -fsSL "https://update.sunbird.tools/discord.json")
+
+          new_pins=$(printf '%s\n' "$json" | jq -e '
+            (.distros // .)
+            | with_entries(
+                select(.value | type == "object" and .version != null and .url != null and .sha256 != null)
+                | .value |= {version, url, sha256}
+              )
+            | select(length > 0)
+          ')
         fi
-
-        echo "Fetching Discord pins from $url..."
-        json=$(curl -fsSL "$url" || curl -fsSL "https://update.sunbird.tools/discord.json")
-
-        new_pins=$(printf '%s\n' "$json" | jq -e '
-          (.distros // .)
-          | with_entries(
-              select(.value | type == "object" and .version != null and .url != null and .sha256 != null)
-              | .value |= {version, url, sha256}
-            )
-          | select(length > 0)
-        ')
 
         printf '%s\n' "$new_pins" > "$pin_file"
         echo "Wrote $pin_file ($(printf '%s' "$new_pins" | jq -r 'keys | join(", ")'))"
@@ -347,7 +393,7 @@
 
           meta = {
             description = "Discord Phoenix preloaded with the Sunbird runtime";
-            platforms = supportedPlatforms;
+            platforms = nixPlatforms;
             mainProgram = "sunbird";
           };
         }
