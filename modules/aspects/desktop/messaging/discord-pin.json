@@ -1,28 +1,28 @@
 {
   "windows-x86_64": {
-    "version": "2.0.100825",
-    "url": "https://development.dl2.discordapp.net/distro/phoenix/development/win/x64/2.0.100825/full.distro",
-    "sha256": "ddce36b6ca80a8d71841552589835e4bccd0dcb2e5e96cc1a77e86c5dbfb512d"
+    "version": "2.0.101321",
+    "url": "https://stable.dl2.discordapp.net/distro/phoenix/stable/win/x64/2.0.101321/full.distro",
+    "sha256": "4d138bbaa391a1bc0a0e2a149e95e6aa533d0e02fc0fccbf897afd1119cb7c1f"
   },
   "windows-aarch64": {
-    "version": "2.0.100825",
-    "url": "https://development.dl2.discordapp.net/distro/phoenix/development/win/arm64/2.0.100825/full.distro",
-    "sha256": "5240b7d21fcf3e4874350a6605eb781d94fb932ec090fdc0f6121e113f7698de"
+    "version": "2.0.101321",
+    "url": "https://stable.dl2.discordapp.net/distro/phoenix/stable/win/arm64/2.0.101321/full.distro",
+    "sha256": "c0c43d764b73d7c712880f93f75d68e48e5350f225f55506bb3050778bf6741b"
   },
   "macos-aarch64": {
-    "version": "2.0.100825",
-    "url": "https://development.dl2.discordapp.net/distro/phoenix/development/osx/arm64/2.0.100825/full.distro",
-    "sha256": "c162d1dbcb335e312137959e7adc26097743d1e3e0337803c893ee1bcd21a5ea"
+    "version": "2.0.101321",
+    "url": "https://stable.dl2.discordapp.net/distro/phoenix/stable/osx/arm64/2.0.101321/full.distro",
+    "sha256": "ba983368bb65394683e5b7fcad5e15800ddbc1ef2a480c165199131518e33e93"
   },
   "macos-x86_64": {
-    "version": "2.0.100825",
-    "url": "https://development.dl2.discordapp.net/distro/phoenix/development/osx/x64/2.0.100825/full.distro",
-    "sha256": "bf2c26ee68b9a3305ed9b1d4d0209b2d22a75724920a94ceb05fb2deaadcb6bb"
+    "version": "2.0.101321",
+    "url": "https://stable.dl2.discordapp.net/distro/phoenix/stable/osx/x64/2.0.101321/full.distro",
+    "sha256": "4b7bda5c9f86b165516be215a93a03f2da20d7cc6fad0c907c920e824c541662"
   },
   "linux-x86_64": {
-    "version": "2.0.100825",
-    "url": "https://development.dl2.discordapp.net/distro/phoenix/development/linux/x64/2.0.100825/full.distro",
-    "sha256": "0d7c2f8b1e672ef96e0ed293e3a52b7ff204bc97ee136a5787fdfe57bdda5402"
+    "version": "2.0.101321",
+    "url": "https://stable.dl2.discordapp.net/distro/phoenix/stable/linux/x64/2.0.101321/full.distro",
+    "sha256": "50cbc79631bd1f426f01b775333c0c2d579aa4e565c227d8bbb5fe38c6128577"
   },
   "linux-aarch64": {
     "version": "0.1.0.2498",
