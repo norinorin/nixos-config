@@ -5,7 +5,7 @@
 
   inputs = {
     anime_rpc = {
-      url = "github:norinorin/anime_rpc";
+      url = "github:norinorin/anime_rpc/feat/tracking";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     chaotic.url = "github:chaotic-cx/nyx/nyxpkgs-unstable";

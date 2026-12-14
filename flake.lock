@@ -10,15 +10,16 @@
         "uv2nix": "uv2nix_2"
       },
       "locked": {
-        "lastModified": 1794772691,
-        "narHash": "sha256-R0xVXiWV+iImZeucxrMbVsxQITEOxygjXUDw7tzlNtw=",
+        "lastModified": 1797209951,
+        "narHash": "sha256-7z7Cw/q+nbqOptW72jyvGj7eh1YDx3hT5BuJm3oN1TQ=",
         "owner": "norinorin",
         "repo": "anime_rpc",
-        "rev": "013c10e70cd4bf15b053e31e0451f7940a39c339",
+        "rev": "39cd8b7425513efcacc686e950dcadf0f900bbda",
         "type": "github"
       },
       "original": {
         "owner": "norinorin",
+        "ref": "feat/tracking",
         "repo": "anime_rpc",
         "type": "github"
       }
