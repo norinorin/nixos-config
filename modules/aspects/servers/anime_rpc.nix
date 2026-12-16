@@ -16,7 +16,10 @@
         enable = true;
         ui.enable = true;
         settings = {
-          webserver.enable = true;
+          webserver = {
+            enable = true;
+            host = "0.0.0.0";
+          };
           pollers = {
             mpvWebui = {
               enable = true;
