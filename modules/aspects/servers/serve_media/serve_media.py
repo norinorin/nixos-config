@@ -57,11 +57,11 @@ class PlaylistHandler(SimpleHTTPRequestHandler):
         ]
         cleaned = [self._clean_filename(f.stem) for f in files]
         if cleaned:
-            prefix = os.path.commonprefix(cleaned)
-            suffix = os.path.commonprefix([s[::-1] for s in cleaned])[::-1]
+            prefix = os.path.commonprefix(cleaned)  # noqa: RUF071
+            suffix = os.path.commonprefix([s[::-1] for s in cleaned])[::-1]  # noqa: RUF071
         else:
             prefix = suffix = ""
-        for file, name in zip(files, cleaned):
+        for file, name in zip(files, cleaned, strict=True):
             rel_path = file.relative_to(args.path)
             url_path = "/".join(quote(part) for part in rel_path.parts)
             url = f"http://{host}/{url_path}"
@@ -151,9 +151,7 @@ class PlaylistHandler(SimpleHTTPRequestHandler):
         if any(Path(name).suffix.lower() in VIDEO_EXTENSIONS for name in paths):
             playlist_path = displaypath.rstrip("/") + ".m3u8"
             playlist_name = playlist_path.rstrip("/").split("/")[-1]
-            r.append(
-                f'<li><a href="{quote(playlist_path)}">{escape(playlist_name)}</a></li>\n'
-            )
+            r.append(f'<li><a href="{quote(playlist_path)}">{escape(playlist_name)}</a></li>\n')
         for name in paths:
             fullname = os.path.join(path, name)
             displayname = linkname = name
@@ -163,11 +161,7 @@ class PlaylistHandler(SimpleHTTPRequestHandler):
             if os.path.islink(fullname):
                 displayname = name + "@"
             r.append(
-                '<li><a href="%s">%s</a></li>'
-                % (
-                    quote(linkname, errors="surrogatepass"),
-                    escape(displayname, quote=False),
-                )
+                f'<li><a href="{quote(linkname, errors="surrogatepass")}">{escape(displayname, quote=False)}</a></li>'
             )
         r.append("</ul>\n<hr>\n</body>\n</html>\n")
         encoded = "\n".join(r).encode(enc, "surrogateescape")
@@ -175,7 +169,7 @@ class PlaylistHandler(SimpleHTTPRequestHandler):
         _ = f.write(encoded)
         _ = f.seek(0)
         self.send_response(HTTPStatus.OK)
-        self.send_header("Content-type", "text/html; charset=%s" % enc)
+        self.send_header("Content-type", f"text/html; charset={enc}")
         self.send_header("Content-Length", str(len(encoded)))
         self.end_headers()
         return f
@@ -185,6 +179,6 @@ if __name__ == "__main__":
     print(f"Serving {args.path} at http://0.0.0.0:{args.port}")
     try:
         handler = partial(PlaylistHandler, directory=str(args.path))
-        ThreadingHTTPServer(("0.0.0.0", args.port), handler).serve_forever()
+        ThreadingHTTPServer(("0.0.0.0", args.port), handler).serve_forever()  # noqa: S104
     except KeyboardInterrupt:
         print("\nExiting...")
