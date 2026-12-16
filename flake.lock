@@ -10,11 +10,11 @@
         "uv2nix": "uv2nix_2"
       },
       "locked": {
-        "lastModified": 1797405108,
-        "narHash": "sha256-MNg8uFgXyVUFxKoS5OpbGxGbklHiZUy9oqSI+OGIQYs=",
+        "lastModified": 1797603242,
+        "narHash": "sha256-N5lRJrjMC4gLDeJQ2ueSfQLCU1b08//OBZobGX6fdTI=",
         "owner": "norinorin",
         "repo": "anime_rpc",
-        "rev": "13b463d2e991936e4a17a1428e3019e7085a72e0",
+        "rev": "298e976840bba00a9e6dda65c491e16188dbbbb5",
         "type": "github"
       },
       "original": {
