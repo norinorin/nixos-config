@@ -277,7 +277,7 @@
               language-servers = ["typescript-language-server" "eslint"];
               formatter = {
                 command = lib.getExe pkgs.dprint;
-                args = ["fmt" "--stdin" "typescript"];
+                args = ["fmt" "--stdin" "ts"];
               };
             }
             {
@@ -286,7 +286,7 @@
               language-servers = ["typescript-language-server" "eslint"];
               formatter = {
                 command = lib.getExe pkgs.dprint;
-                args = ["fmt" "--stdin" "javascript"];
+                args = ["fmt" "--stdin" "js"];
               };
             }
             {
