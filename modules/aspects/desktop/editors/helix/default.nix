@@ -229,6 +229,10 @@
               command = lib.getExe pkgs.air;
               args = ["language-server"];
             };
+            tailwindcss-ls = {
+              command = lib.getExe pkgs.tailwindcss-language-server;
+              args = ["--stdio"];
+            };
           };
 
           language = [
@@ -292,7 +296,7 @@
             {
               name = "jsx";
               auto-format = true;
-              language-servers = ["typescript-language-server" "eslint"];
+              language-servers = ["typescript-language-server" "eslint" "tailwindcss-ls"];
               formatter = {
                 command = lib.getExe pkgs.dprint;
                 args = ["fmt" "--stdin" "jsx"];
@@ -301,7 +305,7 @@
             {
               name = "tsx";
               auto-format = true;
-              language-servers = ["deno" "eslint"];
+              language-servers = ["deno" "eslint" "tailwindcss-ls"];
               formatter = {
                 command = lib.getExe pkgs.dprint;
                 args = ["fmt" "--stdin" "tsx"];
@@ -321,7 +325,7 @@
             {
               name = "html";
               auto-format = true;
-              language-servers = ["vscode-html-language-server"];
+              language-servers = ["vscode-html-language-server" "tailwindcss-ls"];
               formatter = {
                 command = lib.getExe pkgs.prettier;
                 args = ["--parser" "html"];
@@ -331,7 +335,7 @@
             {
               name = "css";
               auto-format = true;
-              language-servers = ["vscode-css-language-server"];
+              language-servers = ["tailwindcss-ls" "vscode-css-language-server"];
               formatter = {
                 command = lib.getExe pkgs.prettier;
                 args = ["--parser" "css"];
