@@ -56,6 +56,7 @@ class TelemetryPayload(TypedDict):
     position: float
     paused: bool
     stopped: bool
+    speed: float
 
 
 class RPCConfig(TypedDict):
@@ -293,6 +294,7 @@ class AnimeRPCBridge:
                 "disable_tracking": config.get("disable_tracking", False),
                 "url": config.get("url", ""),
                 "application_id": config.get("application_id", "default"),
+                "speed": float(payload.get("speed")),
             }
 
             if title := config.get("title"):
@@ -361,6 +363,7 @@ class PlaylistHandler(SimpleHTTPRequestHandler):
                 "duration": float(qs.get("duration", [0])[0]),
                 "paused": qs.get("paused", ["false"])[0] == "true",
                 "stopped": qs.get("stopped", ["false"])[0] == "true",
+                "speed": float(qs.get("speed", [1])[0]),
             }
             bridge.handle_telemetry(payload, self.client_address[0])
             self.send_response(HTTPStatus.NO_CONTENT)

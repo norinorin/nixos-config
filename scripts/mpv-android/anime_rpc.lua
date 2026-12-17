@@ -28,6 +28,7 @@ local function send_status(stopped)
     local pos = mp.get_property_number("time-pos", 0)
     local dur = mp.get_property_number("duration", 0)
     local paused = mp.get_property_bool("pause", false)
+    local speed = mp.get_property_number("speed", 1)
 
     if not announced and not stopped and dur > 0 then
         mp.osd_message("anime_rpc active: " .. title, 3)
@@ -35,14 +36,15 @@ local function send_status(stopped)
     end
 
     local query = string.format(
-        "%s/_rpc_status?path=%s&title=%s&position=%.3f&duration=%.3f&paused=%s&stopped=%s",
+        "%s/_rpc_status?path=%s&title=%s&position=%.3f&duration=%.3f&paused=%s&stopped=%s&speed=%.2f",
         server,
         url_encode(path),
         url_encode(title),
         pos,
         dur,
         paused and "true" or "false",
-        stopped and "true" or "false"
+        stopped and "true" or "false",
+        speed
     )
 
     mp.command_native_async({"audio-add", query, "auto"}, function() end)
