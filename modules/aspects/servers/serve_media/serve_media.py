@@ -8,6 +8,7 @@ import mimetypes
 import os
 import re
 import socket
+import stat
 import struct
 import sys
 import threading
@@ -15,14 +16,15 @@ import time
 import xml.etree.ElementTree as ET
 from contextlib import suppress
 from dataclasses import dataclass
-from email.utils import formatdate
+from datetime import UTC
+from email.utils import formatdate, parsedate_to_datetime
 from functools import partial
 from html import escape
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path, PurePosixPath
-from typing import TypedDict, override
+from typing import ClassVar, TypedDict, override
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, quote, unquote, urlparse
 from urllib.request import urlopen
@@ -35,6 +37,7 @@ ANIME_RPC_PORT = 56727
 ORIGIN_NAME = "serve_media"
 DISPLAY_NAME = "mpv-android (Streaming via WebDAV)"
 _LOGGER = logging.getLogger(__name__)
+_SENDFILE_MAX = 0x7FFFF000
 
 logging.basicConfig(
     level=logging.INFO,
@@ -208,10 +211,14 @@ class AnimeRPCBridge:
 
     def _get_rpc_config(self, folder: Path) -> RPCConfig | None:
         rpc_file = folder / ".rpc"
-        if not rpc_file.is_file():
+        try:
+            st = rpc_file.stat()
+        except OSError:
+            return None
+        if not stat.S_ISREG(st.st_mode):
             return None
 
-        mtime = rpc_file.stat().st_mtime
+        mtime = st.st_mtime
         cached = self._rpc_cache.get(folder)
         if cached and cached[0] == mtime:
             return cached[1]
@@ -271,8 +278,7 @@ class AnimeRPCBridge:
                 self._clear_presence()
                 return
 
-            local_file = self._resolve_local_file(payload, client_ip)
-            if not local_file or not local_file.is_file():
+            if not (local_file := self._resolve_local_file(payload, client_ip)):
                 return
 
             config = self._get_rpc_config(local_file.parent)
@@ -321,6 +327,7 @@ class AnimeRPCBridge:
 
 class PlaylistHandler(SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    root_dir: ClassVar[Path]
 
     def do_OPTIONS(self):
         self.send_response(HTTPStatus.OK)
@@ -330,30 +337,13 @@ class PlaylistHandler(SimpleHTTPRequestHandler):
         self.end_headers()
 
     @override
-    def do_HEAD(self):
-        parsed = urlparse(self.path)
-        if playlist_dir := self._resolve_playlist_dir(parsed.path):
-            content = self._build_playlist(playlist_dir)
-            self.send_response(HTTPStatus.OK)
-            self.send_header("Content-Type", "application/x-mpegURL")
-            self.send_header("Content-Length", str(len(content)))
-            self.end_headers()
-            return
-
-        file_path = Path(self.translate_path(self.path))
-        if file_path.is_file() and file_path.suffix.lower() in VIDEO_EXTENSIONS:
-            self.send_response(HTTPStatus.OK)
-            self.send_header("Content-Type", "application/octet-stream")
-            self.send_header("Content-Length", str(file_path.stat().st_size))
-            self.send_header("Accept-Ranges", "bytes")
-            self.end_headers()
-            return
-        super().do_HEAD()
+    def do_HEAD(self) -> None:
+        if not self._handle_file_or_playlist(send_body=False):
+            super().do_HEAD()
 
     @override
-    def do_GET(self):
+    def do_GET(self) -> None:
         parsed = urlparse(self.path)
-
         if parsed.path == "/_rpc_status":
             qs = parse_qs(parsed.query)
             payload: TelemetryPayload = {
@@ -370,15 +360,51 @@ class PlaylistHandler(SimpleHTTPRequestHandler):
             self.end_headers()
             return
 
+        if not self._handle_file_or_playlist(send_body=True):
+            super().do_GET()
+
+    @staticmethod
+    def _scan_videos(directory: Path) -> list[tuple[Path, os.stat_result]]:
+        videos: list[tuple[Path, os.stat_result]] = []
+        with os.scandir(directory) as it:
+            for entry in it:
+                if os.path.splitext(entry.name)[1].lower() not in VIDEO_EXTENSIONS:
+                    continue
+                try:
+                    st = entry.stat()
+                except OSError:
+                    continue
+                if stat.S_ISREG(st.st_mode):
+                    videos.append((Path(entry.path), st))
+        videos.sort(key=lambda pair: pair[0].name)
+        return videos
+
+    def _handle_file_or_playlist(self, *, send_body: bool) -> bool:
+        parsed = urlparse(self.path)
         if playlist_dir := self._resolve_playlist_dir(parsed.path):
-            return self._serve_playlist(playlist_dir)
+            content = self._build_playlist(self._scan_videos(playlist_dir))
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "application/x-mpegURL")
+            self.send_header("Content-Length", str(len(content)))
+            self.end_headers()
+            if send_body:
+                _ = self.wfile.write(content)
+            return True
 
         file_path = Path(self.translate_path(self.path))
-        if file_path.is_file() and file_path.suffix.lower() in VIDEO_EXTENSIONS:
-            bridge.record_stream(self.client_address[0], file_path)
-            return self._serve_file_range(file_path)
+        return self._serve_file(file_path, send_body=send_body)
 
-        return super().do_GET()
+    def _send_fd(self, fd: int, offset: int, length: int) -> None:
+        self.wfile.flush()
+        out_fd = self.connection.fileno()
+        remaining = length
+        while remaining > 0:
+            sent = os.sendfile(out_fd, fd, offset, min(remaining, _SENDFILE_MAX))
+            if sent == 0:
+                self.close_connection = True
+                break
+            offset += sent
+            remaining -= sent
 
     @staticmethod
     def _append_dav_response(
@@ -407,76 +433,110 @@ class PlaylistHandler(SimpleHTTPRequestHandler):
 
         ET.SubElement(propstat, "D:status").text = "HTTP/1.1 200 OK"
 
-    def do_PROPFIND(self):
+    def _append_entry_dav(
+        self,
+        multistatus: ET.Element,
+        display_name: str,
+        rel: Path,
+        st: os.stat_result,
+        *,
+        is_dir: bool,
+    ) -> None:
+        rel_str = rel.as_posix()
+        href = "/" if rel_str == "." else "/" + quote(rel_str)
+        if is_dir and not href.endswith("/"):
+            href += "/"
+        mime, _ = mimetypes.guess_type(display_name)
+        self._append_dav_response(
+            multistatus,
+            href,
+            display_name,
+            st.st_mtime,
+            is_dir=is_dir,
+            content_length=st.st_size,
+            content_type=mime or "application/octet-stream",
+        )
+
+    def do_PROPFIND(self) -> None:
         req_path = unquote(urlparse(self.path).path)
-        root_dir = Path(self.directory).resolve()
         multistatus = ET.Element("D:multistatus", {"xmlns:D": "DAV:"})
 
         if playlist_dir := self._resolve_playlist_dir(req_path):
-            videos = [
-                c
-                for c in playlist_dir.iterdir()
-                if c.is_file() and c.suffix.lower() in VIDEO_EXTENSIONS
-            ]
+            videos = self._scan_videos(playlist_dir)
             if not videos:
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
 
-            content = self._build_playlist(playlist_dir)
+            content = self._build_playlist(videos)
             self._append_dav_response(
                 multistatus,
                 quote(req_path),
                 PurePosixPath(req_path).name,
-                max(v.stat().st_mtime for v in videos),
+                max(st.st_mtime for _, st in videos),
                 content_length=len(content),
                 content_type="application/x-mpegURL",
             )
         else:
             fs_path = Path(self.translate_path(self.path))
-            if not fs_path.exists():
+            try:
+                fs_stat = fs_path.stat()
+            except OSError:
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
 
+            fs_resolved = fs_path.resolve()
+            try:
+                rel_base = fs_resolved.relative_to(self.root_dir)
+            except ValueError:
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return
+
+            fs_is_dir = stat.S_ISDIR(fs_stat.st_mode)
+            self._append_entry_dav(multistatus, fs_path.name, rel_base, fs_stat, is_dir=fs_is_dir)
+
             depth = self.headers.get("Depth", "1")
-            targets = [fs_path]
-            if fs_path.is_dir() and depth != "0":
-                targets.extend(
-                    c
-                    for c in sorted(fs_path.iterdir(), key=lambda p: p.name.lower())
-                    if not c.name.startswith(".")
-                )
+            if fs_is_dir and depth != "0":
+                with os.scandir(fs_path) as it:
+                    entries = sorted(
+                        (e for e in it if not e.name.startswith(".")),
+                        key=lambda e: e.name.lower(),
+                    )
 
-            for item in targets:
-                rel = item.resolve().relative_to(root_dir).as_posix()
-                href = "/" if rel == "." else "/" + quote(rel)
-                if item.is_dir() and not href.endswith("/"):
-                    href += "/"
+                entry_names: set[str] = set()
+                dir_videos: list[tuple[Path, os.stat_result]] = []
+                for entry in entries:
+                    entry_names.add(entry.name)
+                    try:
+                        st = entry.stat()
+                    except OSError:
+                        continue
 
-                stat = item.stat()
-                mime, _ = mimetypes.guess_type(item.name)
-                self._append_dav_response(
-                    multistatus,
-                    href,
-                    item.name,
-                    stat.st_mtime,
-                    is_dir=item.is_dir(),
-                    content_length=stat.st_size,
-                    content_type=mime or "application/octet-stream",
-                )
+                    if entry.is_symlink():
+                        try:
+                            rel = Path(entry.path).resolve().relative_to(self.root_dir)
+                        except ValueError:
+                            continue
+                    else:
+                        rel = rel_base / entry.name
 
-            if fs_path.is_dir() and depth != "0" and fs_path != root_dir:
-                videos = [
-                    c for c in targets[1:] if c.is_file() and c.suffix.lower() in VIDEO_EXTENSIONS
-                ]
+                    is_dir = stat.S_ISDIR(st.st_mode)
+                    self._append_entry_dav(multistatus, entry.name, rel, st, is_dir=is_dir)
+
+                    if (
+                        stat.S_ISREG(st.st_mode)
+                        and os.path.splitext(entry.name)[1].lower() in VIDEO_EXTENSIONS
+                    ):
+                        dir_videos.append((Path(entry.path), st))
+
                 playlist_name = f"{fs_path.name}.m3u8"
-                if videos and not (fs_path / playlist_name).exists():
-                    rel_dir = fs_path.resolve().relative_to(root_dir).as_posix()
-                    content = self._build_playlist(fs_path)
+                if dir_videos and fs_resolved != self.root_dir and playlist_name not in entry_names:
+                    dir_videos.sort(key=lambda pair: pair[0].name)
+                    content = self._build_playlist(dir_videos)
                     self._append_dav_response(
                         multistatus,
-                        f"/{quote(rel_dir)}/{quote(playlist_name)}",
+                        f"/{quote(rel_base.as_posix())}/{quote(playlist_name)}",
                         playlist_name,
-                        max(v.stat().st_mtime for v in videos),
+                        max(st.st_mtime for _, st in dir_videos),
                         content_length=len(content),
                         content_type="application/x-mpegURL",
                     )
@@ -493,38 +553,35 @@ class PlaylistHandler(SimpleHTTPRequestHandler):
     def _clean_filename(self, filename: str) -> str:
         return re.sub(r"\([^)]*\)|\[[^]]*\]", "", filename)
 
-    def _build_playlist(self, dir: Path) -> bytes:
+    def _build_playlist(self, videos: list[tuple[Path, os.stat_result]]) -> bytes:
         host = self.headers.get("Host", "")
         playlist = ["#EXTM3U"]
-        files = [f for f in sorted(dir.iterdir()) if f.suffix.lower() in VIDEO_EXTENSIONS]
-        cleaned = [self._clean_filename(f.stem) for f in files]
+        cleaned = [self._clean_filename(file.stem) for file, _ in videos]
         if cleaned:
             prefix = os.path.commonprefix(cleaned)  # noqa: RUF071
             suffix = os.path.commonprefix([s[::-1] for s in cleaned])[::-1]  # noqa: RUF071
         else:
             prefix = suffix = ""
-        for file, name in zip(files, cleaned, strict=True):
-            rel_path = file.relative_to(args.path)
+        for (file, _), name in zip(videos, cleaned, strict=True):
+            rel_path = file.relative_to(self.root_dir)
             url_path = "/".join(quote(part) for part in rel_path.parts)
-            url = f"http://{host}/{url_path}"
             title = name[len(prefix) : len(name) - len(suffix) if suffix else None].strip(" _-")
             playlist.append(f"#EXTINF:-1,{title}")
-            playlist.append(url)
+            playlist.append(f"http://{host}/{url_path}")
         return "\n".join(playlist).encode("utf-8")
 
     def _resolve_playlist_dir(self, url_path: str) -> Path | None:
         if not url_path.endswith(".m3u8"):
             return None
-        root = args.path.resolve()
         rel = PurePosixPath(unquote(url_path).lstrip("/"))
-        direct = (args.path / rel.with_suffix("")).resolve()
-        if direct.is_relative_to(root) and direct.is_dir():
+        direct = (self.root_dir / rel.with_suffix("")).resolve()
+        if direct.is_relative_to(self.root_dir) and direct.is_dir():
             return direct
 
-        parent = (args.path / rel.parent).resolve()
+        parent = (self.root_dir / rel.parent).resolve()
         if (
-            parent != root
-            and parent.is_relative_to(root)
+            parent != self.root_dir
+            and parent.is_relative_to(self.root_dir)
             and parent.is_dir()
             and rel.stem == parent.name
         ):
@@ -532,64 +589,107 @@ class PlaylistHandler(SimpleHTTPRequestHandler):
 
         return None
 
-    def _serve_playlist(self, dir: Path):
-        content = self._build_playlist(dir)
-        self.send_response(HTTPStatus.OK)
-        self.send_header("Content-Type", "application/x-mpegURL")
-        self.send_header("Content-Length", str(len(content)))
-        self.end_headers()
-        with suppress(ConnectionResetError, BrokenPipeError):
-            _ = self.wfile.write(content)
+    def _serve_file(self, file_path: Path, *, send_body: bool) -> bool:
+        """Serve any regular file using one open+fstat, 304, Range, and sendfile.
 
-    def _serve_file_range(self, path: Path):
-        file_size = path.stat().st_size
-        range_header = self.headers.get("Range")
+        Returns False for directories so callers can delegate redirects/listings
+        to SimpleHTTPRequestHandler.
+        """
+        try:
+            fd = os.open(file_path, os.O_RDONLY | os.O_NONBLOCK)
+        except (FileNotFoundError, NotADirectoryError):
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return True
+        except PermissionError:
+            self.send_error(HTTPStatus.FORBIDDEN)
+            return True
 
-        start = 0
-        end = file_size - 1
+        try:
+            st = os.fstat(fd)
+            if stat.S_ISDIR(st.st_mode):
+                return False
+            if not stat.S_ISREG(st.st_mode):
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return True
 
-        if range_header:
-            range_str = range_header.strip().split("=")[-1]
-            if "-" in range_str:
-                start_str, end_str = range_str.split("-", 1)
-                if start_str:
-                    start = int(start_str)
-                if end_str:
-                    end = int(end_str)
+            file_size = st.st_size
+            is_video = file_path.suffix.lower() in VIDEO_EXTENSIONS
+            if is_video:
+                content_type = "application/octet-stream"
+            else:
+                mime, _ = mimetypes.guess_type(file_path.name)
+                content_type = mime or "application/octet-stream"
 
-        end = min(end, file_size - 1)
-        if start > end or start < 0:
-            self.send_error(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
-            return
+            range_header = self.headers.get("Range")
+            if not range_header and (ims := self.headers.get("If-Modified-Since")):
+                with suppress(TypeError, IndexError, OverflowError, ValueError):
+                    ims_dt = parsedate_to_datetime(ims)
+                    if ims_dt.tzinfo is None:
+                        ims_dt = ims_dt.replace(tzinfo=UTC)
+                    if int(st.st_mtime) <= int(ims_dt.timestamp()):
+                        self.send_response(HTTPStatus.NOT_MODIFIED)
+                        self.end_headers()
+                        return True
 
-        length = end - start + 1
-        self.send_response(206 if range_header else 200)
-        self.send_header("Content-Type", "application/octet-stream")
-        self.send_header("Content-Length", str(length))
-        self.send_header("Accept-Ranges", "bytes")
-        if range_header:
-            self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
-        self.end_headers()
+            start, end = 0, file_size - 1
+            status = HTTPStatus.OK
+            if range_header and range_header.strip().startswith("bytes="):
+                spec = range_header.strip().removeprefix("bytes=").split(",", 1)[0].strip()
+                if spec == "-" or "-" not in spec:
+                    self.send_error(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                    return True
+                start_str, end_str = spec.split("-", 1)
+                try:
+                    if not start_str and end_str:
+                        start = max(0, file_size - int(end_str))
+                        end = file_size - 1
+                    else:
+                        if start_str:
+                            start = int(start_str)
+                        if end_str:
+                            end = int(end_str)
+                except ValueError:
+                    self.send_error(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                    return True
 
-        remaining = length
-        with path.open("rb") as f, suppress(ConnectionResetError, BrokenPipeError):
-            _ = f.seek(start)
-            while remaining > 0:
-                chunk = f.read(min(65536, remaining))
-                if not chunk:
-                    break
-                _ = self.wfile.write(chunk)
-                remaining -= len(chunk)
+                end = min(end, file_size - 1)
+                if start > end or start < 0:
+                    self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                    self.send_header("Content-Range", f"bytes */{file_size}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return True
+                status = HTTPStatus.PARTIAL_CONTENT
+
+            if send_body and is_video:
+                bridge.record_stream(self.client_address[0], file_path)
+
+            length = max(0, end - start + 1)
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(length))
+            self.send_header("Last-Modified", formatdate(st.st_mtime, usegmt=True))
+            self.send_header("Accept-Ranges", "bytes")
+            if status is HTTPStatus.PARTIAL_CONTENT:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
+            self.end_headers()
+
+            if send_body and length > 0:
+                self._send_fd(fd, start, length)
+            return True
+        finally:
+            os.close(fd)
 
     @override
     def list_directory(self, path: str | os.PathLike[str]) -> BytesIO | None:
         # copied from https://github.com/python/cpython/blob/fd0400585eb957c7d10812d87a8cb9e1f3c72519/Lib/http/server.py#L817C1-L868C17
         try:
-            paths = os.listdir(path)
+            with os.scandir(path) as it:
+                entries = sorted(it, key=lambda e: e.name.lower())
         except OSError:
             self.send_error(HTTPStatus.NOT_FOUND, "No permission to list directory")
             return None
-        paths.sort(key=lambda a: a.lower())
+
         r: list[str] = []
         displaypath = self.path
         displaypath = displaypath.split("#", 1)[0]
@@ -614,17 +714,17 @@ class PlaylistHandler(SimpleHTTPRequestHandler):
             parent = str(url_path.parent)
             parent += "/" * (not parent.endswith("/"))
             r.append(f'<li><a href="{parent}">../</a></li>')
-        if any(Path(name).suffix.lower() in VIDEO_EXTENSIONS for name in paths):
+        if any(os.path.splitext(e.name)[1].lower() in VIDEO_EXTENSIONS for e in entries):
             playlist_path = displaypath.rstrip("/") + ".m3u8"
             playlist_name = playlist_path.rstrip("/").split("/")[-1]
             r.append(f'<li><a href="{quote(playlist_path)}">{escape(playlist_name)}</a></li>\n')
-        for name in paths:
-            fullname = os.path.join(path, name)
+        for entry in entries:
+            name = entry.name
             displayname = linkname = name
-            if os.path.isdir(fullname):
+            if entry.is_dir(follow_symlinks=True):
                 displayname = name + "/"
                 linkname = name + "/"
-            if os.path.islink(fullname):
+            if entry.is_symlink():
                 displayname = name + "@"
             r.append(
                 f'<li><a href="{quote(linkname, errors="surrogatepass")}">{escape(displayname, quote=False)}</a></li>'
@@ -641,11 +741,25 @@ class PlaylistHandler(SimpleHTTPRequestHandler):
         return f
 
 
+class QuietThreadingHTTPServer(ThreadingHTTPServer):
+    @override
+    def handle_error(
+        self, request: socket.socket | tuple[bytes, socket.socket], client_address: object
+    ) -> None:
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ConnectionError, TimeoutError)):
+            _LOGGER.debug("Client %s disconnected: %s", client_address, exc)
+            return
+        super().handle_error(request, client_address)
+
+
 if __name__ == "__main__":
-    _LOGGER.info("Serving %s at http://0.0.0.0:%d", args.path, args.port)
-    bridge = AnimeRPCBridge(args.path)
+    media_root = args.path.resolve()
+    _LOGGER.info("Serving %s at http://0.0.0.0:%d", media_root, args.port)
+    bridge = AnimeRPCBridge(media_root)
+    PlaylistHandler.root_dir = media_root
     try:
-        handler = partial(PlaylistHandler, directory=str(args.path))
-        ThreadingHTTPServer(("0.0.0.0", args.port), handler).serve_forever()  # noqa: S104
+        handler = partial(PlaylistHandler, directory=str(media_root))
+        QuietThreadingHTTPServer(("0.0.0.0", args.port), handler).serve_forever()  # noqa: S104
     except KeyboardInterrupt:
         _LOGGER.info("\nExiting...")
