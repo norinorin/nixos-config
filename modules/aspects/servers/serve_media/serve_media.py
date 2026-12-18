@@ -458,6 +458,26 @@ class PlaylistHandler(SimpleHTTPRequestHandler):
         )
 
     def do_PROPFIND(self) -> None:
+        if self.headers.get("Transfer-Encoding"):
+            self.close_connection = True
+        elif (raw_length := self.headers.get("Content-Length")) is not None:
+            try:
+                content_length = int(raw_length)
+            except ValueError:
+                self.close_connection = True
+                self.send_error(HTTPStatus.BAD_REQUEST, "Invalid Content-Length")
+                return
+            if content_length < 0:
+                self.close_connection = True
+                self.send_error(HTTPStatus.BAD_REQUEST, "Invalid Content-Length")
+                return
+            if content_length > 65536:
+                self.close_connection = True
+                self.send_error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+                return
+            if content_length > 0:
+                _ = self.rfile.read(content_length)
+
         req_path = unquote(urlparse(self.path).path)
         multistatus = ET.Element("D:multistatus", {"xmlns:D": "DAV:"})
 
