@@ -1,20 +1,50 @@
 {inputs, ...}: let
+  channels = {
+    stable = {
+      inputName = "sunbird";
+      branch = null;
+      manifestUrl = "https://assets.sunbird.tools/discord.json";
+      fallbackUrl = "https://update.sunbird.tools/discord.json";
+      pname = "sunbird";
+      desktopName = "Sunbird";
+    };
+    prerelease = {
+      inputName = "sunbird-prerelease";
+      branch = "prerelease";
+      manifestUrl = "https://assets.sunbird.tools/prerelease/discord.json";
+      fallbackUrl = null;
+      pname = "sunbird-prerelease";
+      desktopName = "Sunbird (Prerelease)";
+    };
+  };
+
+  channelMeta =
+    builtins.mapAttrs (_: cfg: {
+      inherit (cfg) inputName manifestUrl fallbackUrl;
+    })
+    channels;
+
   mkSunbird = {
     pkgs,
+    channel ? "stable",
     # haven't tested arm64 so...
     enableBufferingPatch ? pkgs.stdenv.hostPlatform.isx86_64,
     dotfilesDir ? null,
   }: let
     inherit (pkgs) lib;
     inherit (pkgs.stdenv) hostPlatform;
-    pname = "sunbird";
+
+    cfg =
+      channels.${channel}
+      or (throw "Unknown sunbird channel: ${channel}");
+    inherit (cfg) pname;
+    sunbirdInput = inputs.${cfg.inputName};
 
     # no access to darwin atm so only linux packaging
     nixPlatforms = [
       "x86_64-linux"
       "aarch64-linux"
     ];
-
     discordPlatforms =
       map (
         sys: let
@@ -36,12 +66,15 @@
         in "${key}:${plat}:${arch}"
       )
       nixPlatforms;
-
     platformKey = "${hostPlatform.parsed.kernel.name}-${hostPlatform.parsed.cpu.name}";
-    pins = lib.importJSON ./discord-pin.json;
+
+    allPins = lib.importJSON ./discord-pin.json;
+    pins =
+      allPins.${channel}
+      or (throw "No ${channel} Discord pins found in discord-pin.json");
     pin =
       pins.${platformKey}
-      or (throw "No Discord pin found for ${platformKey} in discord-pin.json");
+      or (throw "No ${channel} Discord pin found for ${platformKey} in discord-pin.json");
     inherit (pin) version;
 
     flakeStorePrefix = "${builtins.toString (inputs.self or ./.)}/";
@@ -55,7 +88,7 @@
       inherit (pin) url sha256;
     };
 
-    sunbirdRoot = "${inputs.sunbird}";
+    sunbirdRoot = "${sunbirdInput}";
     workspace = (lib.importTOML "${sunbirdRoot}/Cargo.toml").workspace;
     sunhookCrate =
       lib.findFirst (c: c.name == "sunhook-sys") null
@@ -67,8 +100,8 @@
 
     libphoenix = pkgs.rustPlatform.buildRustPackage {
       pname = "libphoenix";
-      version = inputs.sunbird.shortRev or workspace.package.version or "0-unstable";
-      src = inputs.sunbird;
+      version = sunbirdInput.shortRev or workspace.package.version or "0-unstable";
+      src = sunbirdInput;
 
       cargoDeps = pkgs.rustPlatform.importCargoLock {
         lockFile = "${sunbirdRoot}/Cargo.lock";
@@ -221,10 +254,10 @@
       ++ gstPlugins;
 
     desktopItem = pkgs.makeDesktopItem {
-      name = "sunbird";
-      desktopName = "Sunbird";
-      comment = "Discord Phoenix with Sunbird";
-      exec = "sunbird %U";
+      name = pname;
+      inherit (cfg) desktopName;
+      comment = "Discord Phoenix with ${cfg.desktopName}";
+      exec = "${pname} %U";
       icon = "com.discord.libdiscord";
       startupWMClass = "com.discord.libdiscord";
       terminal = false;
@@ -236,10 +269,10 @@
     };
 
     gateDesktopItem = pkgs.makeDesktopItem {
-      name = "sunbird-gate-only";
-      desktopName = "Sunbird (access gate only)";
+      name = "${pname}-gate-only";
+      desktopName = "${cfg.desktopName} (access gate only)";
       comment = "Discord Phoenix past the access gate, without plugins";
-      exec = "sunbird --no-runtime %U";
+      exec = "${pname} --no-runtime %U";
       icon = "com.discord.libdiscord";
       startupWMClass = "com.discord.libdiscord";
       terminal = false;
@@ -283,6 +316,7 @@
           then dotfilesDir
           else ""
         )}
+        channels_json=${lib.escapeShellArg (builtins.toJSON channelMeta)}
 
         find_flake_root() {
           if [ -n "$configured_dir" ]; then
@@ -319,57 +353,89 @@
           exit 1
         fi
 
+        requested_channel="''${SUNBIRD_CHANNEL:-all}"
         discord_channel="''${DISCORD_CHANNEL:-}"
-        if [ -n "$discord_channel" ]; then
-          echo "Fetching Discord '$discord_channel' manifests from updates.discord.com..."
-          new_pins='{}'
-          for pair in ${lib.escapeShellArgs discordPlatforms}; do
-            IFS=':' read -r key plat arch <<< "$pair"
-            manifest_url="https://updates.discord.com/distributions/phoenix/manifests/latest?platform=$plat&arch=$arch&channel=$discord_channel"
-            if manifest=$(curl -fsSL "$manifest_url" 2>/dev/null); then
-              entry=$(printf '%s\n' "$manifest" | jq -e '
-                .full
-                | {
-                    version: (.host_version | map(tostring) | join(".")),
-                    url: .url,
-                    sha256: .package_sha256
-                  }
-                | select(.version != "" and .url != null and .sha256 != null)
-              ') || continue
-              new_pins=$(printf '%s\n' "$new_pins" | jq --arg k "$key" --argjson v "$entry" '. + {($k): $v}')
-            fi
-          done
-          printf '%s\n' "$new_pins" | jq -e 'length > 0' >/dev/null
-        else
-          channel="''${SUNBIRD_CHANNEL:-stable}"
-          if [ "$channel" = "prerelease" ]; then
-            url="https://assets.sunbird.tools/prerelease/discord.json"
-          else
-            url="https://assets.sunbird.tools/discord.json"
+
+        if [ "$requested_channel" = "all" ]; then
+          if [ -n "$discord_channel" ]; then
+            echo "Set SUNBIRD_CHANNEL to a single channel when using DISCORD_CHANNEL." >&2
+            exit 1
           fi
-
-          echo "Fetching Discord pins from $url..."
-          json=$(curl -fsSL "$url" || curl -fsSL "https://update.sunbird.tools/discord.json")
-
-          new_pins=$(printf '%s\n' "$json" | jq -e '
-            (.distros // .)
-            | with_entries(
-                select(.value | type == "object" and .version != null and .url != null and .sha256 != null)
-                | .value |= {version, url, sha256}
-              )
-            | select(length > 0)
-          ')
+          mapfile -t selected_channels < <(printf '%s\n' "$channels_json" | jq -r 'keys[]')
+        else
+          if ! printf '%s\n' "$channels_json" | jq -e --arg c "$requested_channel" 'has($c)' >/dev/null; then
+            echo "Unknown SUNBIRD_CHANNEL: $requested_channel" >&2
+            exit 1
+          fi
+          selected_channels=("$requested_channel")
         fi
 
-        printf '%s\n' "$new_pins" > "$pin_file"
-        echo "Wrote $pin_file ($(printf '%s' "$new_pins" | jq -r 'keys | join(", ")'))"
+        existing_pins='{}'
+        if [ -f "$pin_file" ]; then
+          existing_pins=$(jq -c --argjson valid "$channels_json" '
+            with_entries(select(.key as $k | $valid | has($k)))
+          ' "$pin_file")
+        fi
+
+        updated_pins="$existing_pins"
+        inputs_to_update=()
+
+        for ch in "''${selected_channels[@]}"; do
+          input_name=$(printf '%s\n' "$channels_json" | jq -r --arg c "$ch" '.[$c].inputName')
+          manifest_url=$(printf '%s\n' "$channels_json" | jq -r --arg c "$ch" '.[$c].manifestUrl')
+          fallback_url=$(printf '%s\n' "$channels_json" | jq -r --arg c "$ch" '.[$c].fallbackUrl // ""')
+
+          if [ -n "$discord_channel" ]; then
+            echo "[$ch] Fetching Discord '$discord_channel' manifests from updates.discord.com..."
+            ch_pins='{}'
+            for pair in ${lib.escapeShellArgs discordPlatforms}; do
+              IFS=':' read -r key plat arch <<< "$pair"
+              url="https://updates.discord.com/distributions/phoenix/manifests/latest?platform=$plat&arch=$arch&channel=$discord_channel"
+              if manifest=$(curl -fsSL "$url" 2>/dev/null); then
+                entry=$(printf '%s\n' "$manifest" | jq -e '
+                  .full
+                  | {
+                      version: (.host_version | map(tostring) | join(".")),
+                      url: .url,
+                      sha256: .package_sha256
+                    }
+                  | select(.version != "" and .url != null and .sha256 != null)
+                ') || continue
+                ch_pins=$(printf '%s\n' "$ch_pins" | jq --arg k "$key" --argjson v "$entry" '. + {($k): $v}')
+              fi
+            done
+            printf '%s\n' "$ch_pins" | jq -e 'length > 0' >/dev/null
+          else
+            echo "[$ch] Fetching Discord pins from $manifest_url..."
+            if [ -n "$fallback_url" ]; then
+              json=$(curl -fsSL "$manifest_url" || curl -fsSL "$fallback_url")
+            else
+              json=$(curl -fsSL "$manifest_url")
+            fi
+
+            ch_pins=$(printf '%s\n' "$json" | jq -e '
+              (.distros // .)
+              | with_entries(
+                  select(.value | type == "object" and .version != null and .url != null and .sha256 != null)
+                  | .value |= {version, url, sha256}
+                )
+              | select(length > 0)
+            ')
+          fi
+
+          updated_pins=$(printf '%s\n' "$updated_pins" | jq --arg c "$ch" --argjson p "$ch_pins" '. + {($c): $p}')
+          inputs_to_update+=("$input_name")
+        done
+
+        printf '%s\n' "$updated_pins" | jq -S '.' > "$pin_file"
+        echo "Wrote $pin_file (channels: ''${selected_channels[*]})"
 
         if [ -n "$flake_dir" ] && git -C "$flake_dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
           git -C "$flake_dir" add -N "$pin_file" 2>/dev/null || true
         fi
 
         if [ -n "$flake_dir" ] && [ -f "$flake_dir/flake.nix" ]; then
-          nix flake update sunbird --flake "$flake_dir"
+          nix flake update "''${inputs_to_update[@]}" --flake "$flake_dir"
         fi
       '';
     };
@@ -407,25 +473,45 @@
           };
 
           meta = {
-            description = "Discord Phoenix preloaded with the Sunbird runtime";
+            description = "Discord Phoenix preloaded with the Sunbird runtime (${channel})";
             platforms = nixPlatforms;
-            mainProgram = "sunbird";
+            mainProgram = pname;
           };
         }
       );
 in {
-  flake-file.inputs.sunbird = {
-    url = "github:sunbird-tools/sunbird";
-    flake = false;
-  };
+  flake-file.inputs = builtins.listToAttrs (
+    map (name: let
+      cfg = channels.${name};
+    in {
+      name = cfg.inputName;
+      value = {
+        url = "github:sunbird-tools/sunbird${
+          if cfg.branch != null
+          then "/${cfg.branch}"
+          else ""
+        }";
+        flake = false;
+      };
+    }) (builtins.attrNames channels)
+  );
 
   perSystem = {pkgs, ...}: let
-    sunbird = mkSunbird {inherit pkgs;};
+    built = builtins.mapAttrs (channel: _:
+      mkSunbird {
+        inherit pkgs channel;
+      })
+    channels;
   in {
-    packages = {
-      inherit sunbird;
-      update-sunbird = sunbird.passthru.updateScript;
-    };
+    packages =
+      (pkgs.lib.mapAttrs' (_: pkg: {
+          name = pkg.pname;
+          value = pkg;
+        })
+        built)
+      // {
+        update-sunbird = built.stable.passthru.updateScript;
+      };
   };
 
   den.aspects.sunbird = {
@@ -436,6 +522,7 @@ in {
     }: let
       sunbird = mkSunbird {
         inherit pkgs;
+        channel = "prerelease";
         enableBufferingPatch = true;
         dotfilesDir = config.dotfilesDirectory or null;
       };

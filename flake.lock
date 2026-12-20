@@ -1169,6 +1169,7 @@
         "sops-nix": "sops-nix",
         "stylix": "stylix",
         "sunbird": "sunbird",
+        "sunbird-prerelease": "sunbird-prerelease",
         "tinted-schemes": "tinted-schemes_2",
         "wayland-pipewire-idle-inhibit": "wayland-pipewire-idle-inhibit",
         "winapps": "winapps"
@@ -1322,15 +1323,32 @@
     "sunbird": {
       "flake": false,
       "locked": {
-        "lastModified": 1797203988,
-        "narHash": "sha256-e/grCLWhLv6F9UUZRxy6OL69FqNaEvqZww7MYHoez8w=",
+        "lastModified": 1797780933,
+        "narHash": "sha256-yfVSJXfCGDAMJLK+Csl+8q0Bl7ZfsYVlPTFc7SZzGUA=",
         "owner": "sunbird-tools",
         "repo": "sunbird",
-        "rev": "1bdb51fca03045775a9509744d8b0505ead288ba",
+        "rev": "f456db66d7635d76edc58829db8d56d0ea5b932b",
         "type": "github"
       },
       "original": {
         "owner": "sunbird-tools",
+        "repo": "sunbird",
+        "type": "github"
+      }
+    },
+    "sunbird-prerelease": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797780935,
+        "narHash": "sha256-DbOuOFFchDhB6Uc6RGtFeMTmrlPRfohfivmP7rKjuzw=",
+        "owner": "sunbird-tools",
+        "repo": "sunbird",
+        "rev": "17ad220bd111e8bd54367a122a493bc684edeb12",
+        "type": "github"
+      },
+      "original": {
+        "owner": "sunbird-tools",
+        "ref": "prerelease",
         "repo": "sunbird",
         "type": "github"
       }

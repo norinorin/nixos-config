@@ -79,6 +79,10 @@
       url = "github:sunbird-tools/sunbird";
       flake = false;
     };
+    sunbird-prerelease = {
+      url = "github:sunbird-tools/sunbird/prerelease";
+      flake = false;
+    };
     tinted-schemes = {
       url = "github:tinted-theming/schemes";
       flake = false;
