@@ -68,7 +68,6 @@
       intel
       monitors
       sensors
-      sensors._.legion
       tablet
       undervolt._.nvidia
       tlp
