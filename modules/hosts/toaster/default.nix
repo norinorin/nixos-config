@@ -52,6 +52,7 @@
       virt
       x11
       ime
+      fstrim
 
       # desktop
       ly
