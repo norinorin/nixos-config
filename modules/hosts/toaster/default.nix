@@ -53,6 +53,7 @@
       x11
       ime
       fstrim
+      earlyoom
 
       # desktop
       ly
