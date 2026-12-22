@@ -355,6 +355,14 @@
 
         requested_channel="''${SUNBIRD_CHANNEL:-all}"
         discord_channel="''${DISCORD_CHANNEL:-}"
+        case "''${FORCE_INPUT_UPDATE:-0}" in
+          1|true|TRUE|yes|YES) force_input_update=1 ;;
+          0|false|FALSE|no|NO) force_input_update=0 ;;
+          *)
+            echo "Invalid FORCE_INPUT_UPDATE value: ''${FORCE_INPUT_UPDATE:-} (expected 0/1, false/true, or no/yes)" >&2
+            exit 1
+            ;;
+        esac
 
         if [ "$requested_channel" = "all" ]; then
           if [ -n "$discord_channel" ]; then
@@ -379,6 +387,7 @@
 
         updated_pins="$existing_pins"
         inputs_to_update=()
+        pins_changed=0
 
         for ch in "''${selected_channels[@]}"; do
           input_name=$(printf '%s\n' "$channels_json" | jq -r --arg c "$ch" '.[$c].inputName')
@@ -423,19 +432,35 @@
             ')
           fi
 
+          old_ch_pins=$(printf '%s\n' "$existing_pins" | jq -cS --arg c "$ch" '.[$c] // null')
+          new_ch_pins=$(printf '%s\n' "$ch_pins" | jq -cS '.')
           updated_pins=$(printf '%s\n' "$updated_pins" | jq --arg c "$ch" --argjson p "$ch_pins" '. + {($c): $p}')
-          inputs_to_update+=("$input_name")
+
+          if [ "$new_ch_pins" != "$old_ch_pins" ]; then
+            echo "[$ch] Pin changed; will update flake input '$input_name'."
+            pins_changed=1
+            inputs_to_update+=("$input_name")
+          elif [ "$force_input_update" = "1" ]; then
+            echo "[$ch] Pin unchanged, but FORCE_INPUT_UPDATE is set; will update flake input '$input_name'."
+            inputs_to_update+=("$input_name")
+          else
+            echo "[$ch] Pin unchanged; skipping flake input '$input_name'."
+          fi
         done
 
-        printf '%s\n' "$updated_pins" | jq -S '.' > "$pin_file"
-        echo "Wrote $pin_file (channels: ''${selected_channels[*]})"
+        if [ "$pins_changed" = "1" ] || [ ! -f "$pin_file" ]; then
+          printf '%s\n' "$updated_pins" | jq -S '.' > "$pin_file"
+          echo "Wrote $pin_file (channels: ''${selected_channels[*]})"
 
-        if [ -n "$flake_dir" ] && git -C "$flake_dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-          git -C "$flake_dir" add -N "$pin_file" 2>/dev/null || true
+          if [ -n "$flake_dir" ] && git -C "$flake_dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+            git -C "$flake_dir" add -N "$pin_file" 2>/dev/null || true
+          fi
         fi
 
-        if [ -n "$flake_dir" ] && [ -f "$flake_dir/flake.nix" ]; then
+        if [ "''${#inputs_to_update[@]}" -gt 0 ] && [ -n "$flake_dir" ] && [ -f "$flake_dir/flake.nix" ]; then
           nix flake update "''${inputs_to_update[@]}" --flake "$flake_dir"
+        elif [ "''${#inputs_to_update[@]}" -eq 0 ]; then
+          echo "No flake inputs to update."
         fi
       '';
     };
