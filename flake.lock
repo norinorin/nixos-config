@@ -1323,11 +1323,11 @@
     "sunbird": {
       "flake": false,
       "locked": {
-        "lastModified": 1797865519,
-        "narHash": "sha256-qbtPEiAtXhtCcRv03bmY0Ed1+Y+3mYl4clPCyR4uYL8=",
+        "lastModified": 1797940815,
+        "narHash": "sha256-vUA0Zd+/oXPJGXnvr9Sncc8U4bSvusw0lDk7MeI8HY8=",
         "owner": "sunbird-tools",
         "repo": "sunbird",
-        "rev": "1609b3e460e4e2b8405ea7b62315ca646c37bdb7",
+        "rev": "baa91cd4a4b2d080c68893d3415a031133c2b320",
         "type": "github"
       },
       "original": {
@@ -1339,11 +1339,11 @@
     "sunbird-prerelease": {
       "flake": false,
       "locked": {
-        "lastModified": 1797865646,
-        "narHash": "sha256-qbtPEiAtXhtCcRv03bmY0Ed1+Y+3mYl4clPCyR4uYL8=",
+        "lastModified": 1797883263,
+        "narHash": "sha256-oWjNVi0dzfawNsb1nygIS1bYMklOt75jFceOey27i0w=",
         "owner": "sunbird-tools",
         "repo": "sunbird",
-        "rev": "a373ccd15499c60ceadcd581e9a580e8323d3b5d",
+        "rev": "312d67e983384e507eba7af6d3a787a968d22127",
         "type": "github"
       },
       "original": {
