@@ -16,7 +16,7 @@
     };
 
     provides.nori = {
-      nixos = {
+      nixos = {config, ...}: {
         sops.secrets."openweather/key" = {owner = "nori";};
         sops.secrets."openweather/lat" = {owner = "nori";};
         sops.secrets."openweather/lon" = {owner = "nori";};
@@ -31,6 +31,18 @@
           owner = "nori";
           mode = "0400";
         };
+
+        sops.secrets."github/token" = {};
+        sops.templates."nix-access-tokens.conf" = {
+          content = ''
+            access-tokens = github.com=${config.sops.placeholder."github/token"}
+          '';
+          owner = "nori";
+          mode = "0400";
+        };
+        nix.extraOptions = ''
+          !include ${config.sops.templates."nix-access-tokens.conf".path}
+        '';
       };
     };
   };
