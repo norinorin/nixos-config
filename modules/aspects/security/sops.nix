@@ -8,7 +8,7 @@
     nixos = {pkgs, ...}: {
       imports = [inputs.sops-nix.nixosModules.sops];
 
-      environment.systemPackages = [pkgs.sops];
+      environment.systemPackages = [pkgs.sops pkgs.age];
 
       sops.defaultSopsFile = ../../../secrets/secrets.yaml;
       sops.age.sshKeyPaths = ["/etc/ssh/ssh_host_ed25519_key"];
