@@ -47,7 +47,6 @@
       audio
       audio._.denoiser
       boot
-      gc
       hibernation
       virt
       x11
