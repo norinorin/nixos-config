@@ -19,6 +19,11 @@
         useUserPackages = true;
         startAsUserService = true;
       };
+      programs.nh = {
+        enable = true;
+        clean.enable = true;
+        clean.extraArgs = "--keep-since 4d --keep 3";
+      };
     };
 
     homeManager = {config, ...}: let
@@ -34,12 +39,6 @@
 
       config = {
         home.stateVersion = "25.11";
-        programs.nh = {
-          enable = true;
-          clean.enable = true;
-          clean.extraArgs = "--keep-since 4d --keep 3";
-          flake = "${cfg.dotfilesDirectory}";
-        };
         lib.my.mkAspectSymlink = path: cfg.lib.file.mkOutOfStoreSymlink "${cfg.dotfilesDirectory}/modules/aspects/${path}";
       };
     };
