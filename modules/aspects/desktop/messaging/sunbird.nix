@@ -145,91 +145,97 @@
         brotli -dc ${src} | tar -xf - -C "$out" --strip-components=1 files
       '';
 
-    # FIXME: remove this once discord fixes it
+    discordBinCandidates = [
+      "discord-phoenix"
+      "DiscordDevelopment"
+    ];
+
     patchedDiscord =
       pkgs.runCommand "discord-phoenix-${version}-patched" {
-        nativeBuildInputs = [pkgs.python3];
+        nativeBuildInputs =
+          [pkgs.patchelf]
+          ++ lib.optional enableBufferingPatch pkgs.python3;
       } ''
         cp -r ${discordUnpacked} "$out"
         chmod -R u+w "$out"
 
         bin=""
-        for candidate in "$out/bin/discord-phoenix" "$out/bin/DiscordDevelopment"; do
-          if [ -f "$candidate" ]; then
-            bin="$candidate"
+        for name in ${lib.escapeShellArgs discordBinCandidates}; do
+          if [ -f "$out/bin/$name" ]; then
+            bin="$out/bin/$name"
             break
           fi
         done
         [ -n "$bin" ] || { echo "Discord executable not found in $out/bin" >&2; exit 1; }
 
-        python3 - "$bin" <<'PY'
-        import re, struct, sys
+        ${lib.optionalString enableBufferingPatch ''
+          # FIXME: remove this once discord fixes it
+          python3 - "$bin" <<'PY'
+          import re, struct, sys
 
-        path = sys.argv[1]
-        with open(path, "r+b") as f:
-            data = f.read()
-            e_phoff, e_shoff = struct.unpack_from("<QQ", data, 32)
-            e_phentsize, e_phnum, e_shentsize, e_shnum, e_shstrndx = struct.unpack_from("<HHHHH", data, 54)
+          path = sys.argv[1]
+          with open(path, "r+b") as f:
+              data = f.read()
+              e_phoff, e_shoff = struct.unpack_from("<QQ", data, 32)
+              e_phentsize, e_phnum, e_shentsize, e_shnum, e_shstrndx = struct.unpack_from("<HHHHH", data, 54)
 
-            loads = [
-                (p[2], p[3], p[5])
-                for i in range(e_phnum)
-                if (p := struct.unpack_from("<IIQQQQQQ", data, e_phoff + i * e_phentsize))[0] == 1
-            ]
+              loads = [
+                  (p[2], p[3], p[5])
+                  for i in range(e_phnum)
+                  if (p := struct.unpack_from("<IIQQQQQQ", data, e_phoff + i * e_phentsize))[0] == 1
+              ]
 
-            shstr_off = struct.unpack_from("<Q", data, e_shoff + e_shstrndx * e_shentsize + 24)[0]
-            text_vma = text_off = text_sz = None
-            for i in range(e_shnum):
-                sh_name, _, _, sh_addr, sh_off, sh_size = struct.unpack_from("<IIQQQQ", data, e_shoff + i * e_shentsize)
-                if data[shstr_off + sh_name:data.find(b"\x00", shstr_off + sh_name)] == b".text":
-                    text_vma, text_off, text_sz = sh_addr, sh_off, sh_size
-                    break
-            assert text_vma is not None, "Could not find .text section"
+              shstr_off = struct.unpack_from("<Q", data, e_shoff + e_shstrndx * e_shentsize + 24)[0]
+              text_vma = text_off = text_sz = None
+              for i in range(e_shnum):
+                  sh_name, _, _, sh_addr, sh_off, sh_size = struct.unpack_from("<IIQQQQ", data, e_shoff + i * e_shentsize)
+                  if data[shstr_off + sh_name:data.find(b"\x00", shstr_off + sh_name)] == b".text":
+                      text_vma, text_off, text_sz = sh_addr, sh_off, sh_size
+                      break
+              assert text_vma is not None, "Could not find .text section"
 
-            needle = b"video: GStreamer has no http(s) source plugin (souphttpsrc)"
-            str_off = data.find(needle)
-            assert str_off != -1, (
-                "souphttpsrc warning string not found; Discord may have fixed this upstream. "
-                "Try building with enableBufferingPatch = false."
-            )
-            str_vma = next(str_off - off + vaddr for off, vaddr, sz in loads if off <= str_off < off + sz)
+              needle = b"video: GStreamer has no http(s) source plugin (souphttpsrc)"
+              str_off = data.find(needle)
+              assert str_off != -1, (
+                  "souphttpsrc warning string not found; Discord may have fixed this upstream. "
+                  "Try building with enableBufferingPatch = false."
+              )
+              str_vma = next(str_off - off + vaddr for off, vaddr, sz in loads if off <= str_off < off + sz)
 
-            text = data[text_off:text_off + text_sz]
-            leas = [
-                text_vma + m.start()
-                for m in re.finditer(b"[\x48\x4c]\x8d[\x05\x0d\x15\x1d\x25\x2d\x35\x3d]", text)
-                if text_vma + m.start() + 7 + struct.unpack_from("<i", text, m.start() + 3)[0] == str_vma
-            ]
-            assert leas, "No LEA to souphttpsrc string found"
+              text = data[text_off:text_off + text_sz]
+              leas = [
+                  text_vma + m.start()
+                  for m in re.finditer(b"[\x48\x4c]\x8d[\x05\x0d\x15\x1d\x25\x2d\x35\x3d]", text)
+                  if text_vma + m.start() + 7 + struct.unpack_from("<i", text, m.start() + 3)[0] == str_vma
+              ]
+              assert leas, "No LEA to souphttpsrc string found"
 
-            patches = []
-            for lea_vma in leas:
-                win_start = max(0, lea_vma - text_vma - 0x70)
-                candidates = [
-                    (win_start + m.start(), struct.unpack_from("<i", text, win_start + m.start() + 2)[0])
-                    for m in re.finditer(b"\x0f\x84", text[win_start:lea_vma - text_vma])
-                    if struct.unpack_from("<i", text, win_start + m.start() + 2)[0] < 0
-                ]
-                if len(candidates) == 1:
-                    patches.append(candidates[0])
+              patches = []
+              for lea_vma in leas:
+                  win_start = max(0, lea_vma - text_vma - 0x70)
+                  candidates = [
+                      (win_start + m.start(), struct.unpack_from("<i", text, win_start + m.start() + 2)[0])
+                      for m in re.finditer(b"\x0f\x84", text[win_start:lea_vma - text_vma])
+                      if struct.unpack_from("<i", text, win_start + m.start() + 2)[0] < 0
+                  ]
+                  if len(candidates) == 1:
+                      patches.append(candidates[0])
 
-            assert len(patches) >= 1, (
-                f"Found {len(leas)} LEA(s) to souphttpsrc ({[hex(v) for v in leas]}), "
-                "but none had a unique backward je in the preceding 0x70 bytes"
-            )
+              assert len(patches) >= 1, (
+                  f"Found {len(leas)} LEA(s) to souphttpsrc ({[hex(v) for v in leas]}), "
+                  "but none had a unique backward je in the preceding 0x70 bytes"
+              )
 
-            for j, disp in patches:
-                patch = struct.pack("<Bi", 0xe9, disp + 1) + b"\x90"
-                print(f"Patching {path} at VMA {hex(text_vma + j)}: {text[j:j + 6].hex()} -> {patch.hex()}")
-                f.seek(text_off + j)
-                f.write(patch)
-        PY
+              for j, disp in patches:
+                  patch = struct.pack("<Bi", 0xe9, disp + 1) + b"\x90"
+                  print(f"Patching {path} at VMA {hex(text_vma + j)}: {text[j:j + 6].hex()} -> {patch.hex()}")
+                  f.seek(text_off + j)
+                  f.write(patch)
+          PY
+        ''}
+
+        patchelf --add-rpath "${libphoenix}/lib" --add-needed libphoenix.so "$bin"
       '';
-
-    discordDir =
-      if enableBufferingPatch
-      then patchedDiscord
-      else discordUnpacked;
 
     gstPlugins = with pkgs.gst_all_1; [
       gstreamer
@@ -312,10 +318,15 @@
       export GIO_EXTRA_MODULES="${pkgs.glib-networking}/lib/gio/modules"
       export SSL_CERT_FILE="${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
 
-      export LD_PRELOAD="${libphoenix}/lib/libphoenix.so''${LD_PRELOAD:+:$LD_PRELOAD}"
+      bin=""
+      for name in ${lib.escapeShellArgs discordBinCandidates}; do
+        if [ -x "${patchedDiscord}/bin/$name" ]; then
+          bin="${patchedDiscord}/bin/$name"
+          break
+        fi
+      done
+      [ -n "$bin" ] || { echo "Discord executable not found in ${patchedDiscord}/bin" >&2; exit 1; }
 
-      bin="${discordDir}/bin/discord-phoenix"
-      [ -x "$bin" ] || bin="${discordDir}/bin/DiscordDevelopment"
       exec "$bin" "$@"
     '';
 
@@ -506,8 +517,8 @@
             cp ${discordDesktopItem}/share/applications/* "$out/share/applications/"
             cp ${gateDesktopItem}/share/applications/* "$out/share/applications/"
 
-            if [ -d "${discordDir}/share/icons" ]; then
-              cp -r "${discordDir}/share/icons" "$out/share/"
+            if [ -d "${discordUnpacked}/share/icons" ]; then
+              cp -r "${discordUnpacked}/share/icons" "$out/share/"
               chmod -R u+w "$out/share/icons"
             fi
 
