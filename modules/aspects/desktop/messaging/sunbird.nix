@@ -253,34 +253,52 @@
       ]
       ++ gstPlugins;
 
-    desktopItem = pkgs.makeDesktopItem {
-      name = pname;
-      inherit (cfg) desktopName;
-      comment = "Discord Phoenix with ${cfg.desktopName}";
-      exec = "${pname} %U";
-      icon = "com.discord.libdiscord";
-      startupWMClass = "com.discord.libdiscord";
+    iconName = "tools.sunbird.Sunbird";
+
+    sunbirdIcon = pkgs.writeText "${iconName}.svg" ''
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+        <rect x="4" y="4" width="112" height="112" rx="26" fill="#2b2d31"/>
+        <circle cx="74" cy="36" r="17" fill="#f2b04e"/>
+        <path d="M16 82 C 35 56, 52 56, 63 74 C 74 56, 91 54, 105 66" fill="none" stroke="#f2f2f0" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    '';
+
+    commonDesktopAttrs = {
+      icon = iconName;
       terminal = false;
       categories = [
         "Network"
         "InstantMessaging"
       ];
-      mimeTypes = ["x-scheme-handler/discord"];
     };
 
-    gateDesktopItem = pkgs.makeDesktopItem {
-      name = "${pname}-gate-only";
-      desktopName = "${cfg.desktopName} (access gate only)";
-      comment = "Discord Phoenix past the access gate, without plugins";
-      exec = "${pname} --no-runtime %U";
-      icon = "com.discord.libdiscord";
-      startupWMClass = "com.discord.libdiscord";
-      terminal = false;
-      categories = [
-        "Network"
-        "InstantMessaging"
-      ];
-    };
+    desktopItem = pkgs.makeDesktopItem (commonDesktopAttrs
+      // {
+        name = pname;
+        inherit (cfg) desktopName;
+        comment = "Discord Phoenix with ${cfg.desktopName}";
+        exec = "${pname} %U";
+        mimeTypes = ["x-scheme-handler/discord"];
+      });
+
+    discordDesktopItem = pkgs.makeDesktopItem (commonDesktopAttrs
+      // {
+        name = "com.discord.libdiscord";
+        desktopName = "Discord";
+        comment = "Discord Phoenix with ${cfg.desktopName}";
+        exec = "${pname} %U";
+        startupWMClass = "com.discord.libdiscord";
+        noDisplay = true;
+        mimeTypes = ["x-scheme-handler/discord"];
+      });
+
+    gateDesktopItem = pkgs.makeDesktopItem (commonDesktopAttrs
+      // {
+        name = "${pname}-gate-only";
+        desktopName = "${cfg.desktopName} (access gate only)";
+        comment = "Discord Phoenix past the access gate, without plugins";
+        exec = "${pname} --no-runtime %U";
+      });
 
     wrapper = pkgs.writeShellScript "sunbird-wrapper" ''
       while [ "''${1:-}" = "--no-runtime" ] || [ "''${1:-}" = "--gate-only" ]; do
@@ -485,12 +503,15 @@
           extraInstallCommands = ''
             mkdir -p "$out/share/applications"
             cp ${desktopItem}/share/applications/* "$out/share/applications/"
+            cp ${discordDesktopItem}/share/applications/* "$out/share/applications/"
             cp ${gateDesktopItem}/share/applications/* "$out/share/applications/"
 
             if [ -d "${discordDir}/share/icons" ]; then
               cp -r "${discordDir}/share/icons" "$out/share/"
               chmod -R u+w "$out/share/icons"
             fi
+
+            install -Dm644 ${sunbirdIcon} "$out/share/icons/hicolor/scalable/apps/${iconName}.svg"
           '';
 
           passthru = {
@@ -522,11 +543,12 @@ in {
   );
 
   perSystem = {pkgs, ...}: let
-    built = builtins.mapAttrs (channel: _:
-      mkSunbird {
-        inherit pkgs channel;
-      })
-    channels;
+    built =
+      builtins.mapAttrs (channel: _:
+        mkSunbird {
+          inherit pkgs channel;
+        })
+      channels;
   in {
     packages =
       (pkgs.lib.mapAttrs' (_: pkg: {
