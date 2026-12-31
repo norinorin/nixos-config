@@ -3,7 +3,7 @@
     includes = [
       den.aspects.obs
       den.aspects.mpv
-      den.aspects.winapps
+      # den.aspects.winapps
       den.aspects.tricat
     ];
 
