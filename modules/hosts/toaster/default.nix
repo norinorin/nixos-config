@@ -52,6 +52,7 @@
       x11
       ime
       fstrim
+      journald
       earlyoom
 
       # desktop
