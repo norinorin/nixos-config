@@ -64,6 +64,8 @@
 
           settings = {
             gpg.format = "ssh";
+            pull.rebase = true;
+
             user = {
               name = "Nori";
               email = "norizon16@proton.me";
