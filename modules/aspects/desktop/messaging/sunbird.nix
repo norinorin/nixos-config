@@ -150,6 +150,21 @@
       "DiscordDevelopment"
     ];
 
+    # used in shell
+    findDiscordBin = {
+      dir,
+      testFlag ? "-x",
+    }: ''
+      bin=""
+      for name in ${lib.escapeShellArgs discordBinCandidates}; do
+        if [ ${testFlag} "${dir}/bin/$name" ]; then
+          bin="${dir}/bin/$name"
+          break
+        fi
+      done
+      [ -n "$bin" ] || { echo "Discord executable not found in ${dir}/bin" >&2; exit 1; }
+    '';
+
     patchedDiscord =
       pkgs.runCommand "discord-phoenix-${version}-patched" {
         nativeBuildInputs =
@@ -159,14 +174,10 @@
         cp -r ${discordUnpacked} "$out"
         chmod -R u+w "$out"
 
-        bin=""
-        for name in ${lib.escapeShellArgs discordBinCandidates}; do
-          if [ -f "$out/bin/$name" ]; then
-            bin="$out/bin/$name"
-            break
-          fi
-        done
-        [ -n "$bin" ] || { echo "Discord executable not found in $out/bin" >&2; exit 1; }
+        ${findDiscordBin {
+          dir = "$out";
+          testFlag = "-f";
+        }}
 
         ${lib.optionalString enableBufferingPatch ''
           # FIXME: remove this once discord fixes it
@@ -318,15 +329,7 @@
       export GIO_EXTRA_MODULES="${pkgs.glib-networking}/lib/gio/modules"
       export SSL_CERT_FILE="${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
 
-      bin=""
-      for name in ${lib.escapeShellArgs discordBinCandidates}; do
-        if [ -x "${patchedDiscord}/bin/$name" ]; then
-          bin="${patchedDiscord}/bin/$name"
-          break
-        fi
-      done
-      [ -n "$bin" ] || { echo "Discord executable not found in ${patchedDiscord}/bin" >&2; exit 1; }
-
+      ${findDiscordBin {dir = patchedDiscord;}}
       exec "$bin" "$@"
     '';
 
