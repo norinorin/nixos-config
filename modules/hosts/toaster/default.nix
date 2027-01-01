@@ -66,6 +66,7 @@
       noctalia._.scroll
 
       # hardware
+      gpu
       gpu._.nvidiaHybrid
       hotspot
       input
