@@ -22,6 +22,8 @@
         sops.secrets."openweather/lat" = {owner = "nori";};
         sops.secrets."openweather/lon" = {owner = "nori";};
 
+        sops.secrets."steamgriddb/key" = {owner = "nori";};
+
         sops.secrets."ssh/main" = {
           path = "/home/nori/.ssh/id_ed25519";
           owner = "nori";
@@ -44,6 +46,82 @@
         nix.extraOptions = ''
           !include ${config.sops.templates."nix-access-tokens.conf".path}
         '';
+      };
+
+      homeManager = {
+        osConfig,
+        lib,
+        pkgs,
+        ...
+      }: let
+        secretPath = osConfig.sops.secrets."steamgriddb/key".path;
+        heroicPath = ["defaultSettings" "steamGridDbApiKey"];
+
+        syncSteamGridKey = pkgs.writeShellApplication {
+          name = "sync-steamgriddb-key";
+          runtimeInputs = [
+            pkgs.coreutils
+            pkgs.gawk
+            pkgs.gnugrep
+            pkgs.jq
+          ];
+          text = ''
+            umask 077
+            key="$(tr -d '\r\n' < ${lib.escapeShellArg secretPath})"
+            test -n "$key"
+
+            polaris_conf="$HOME/.config/polaris/polaris.conf"
+            install -d -m 700 "$(dirname "$polaris_conf")"
+            touch "$polaris_conf"
+            chmod 600 "$polaris_conf"
+
+            tmp="$(mktemp "$polaris_conf.XXXXXX")"
+            if grep -qE '^[[:space:]]*steamgriddb_api_key[[:space:]]*=' "$polaris_conf"; then
+              KEY="$key" awk '
+                /^[[:space:]]*steamgriddb_api_key[[:space:]]*=/ {
+                  print "steamgriddb_api_key = " ENVIRON["KEY"]
+                  next
+                }
+                { print }
+              ' "$polaris_conf" > "$tmp"
+            else
+              cat "$polaris_conf" > "$tmp"
+              if [ -s "$tmp" ]; then
+                printf '\n' >> "$tmp"
+              fi
+              printf 'steamgriddb_api_key = %s\n' "$key" >> "$tmp"
+            fi
+            chmod 600 "$tmp"
+            mv "$tmp" "$polaris_conf"
+
+            heroic_path=${lib.escapeShellArg (builtins.toJSON heroicPath)}
+            if [ "$heroic_path" != "[]" ]; then
+              heroic_conf="$HOME/.config/heroic/config.json"
+              install -d -m 700 "$(dirname "$heroic_conf")"
+              tmp="$(mktemp "$heroic_conf.XXXXXX")"
+              if [ -f "$heroic_conf" ]; then
+                jq --arg k "$key" --argjson p "$heroic_path" 'setpath($p; $k)' "$heroic_conf" > "$tmp"
+              else
+                jq -n --arg k "$key" --argjson p "$heroic_path" 'setpath($p; $k)' > "$tmp"
+              fi
+              chmod 600 "$tmp"
+              mv "$tmp" "$heroic_conf"
+            fi
+          '';
+        };
+      in {
+        systemd.user.services.sync-steamgriddb-key = {
+          Unit = {
+            Description = "Inject SteamGridDB API key into Polaris and Heroic configs";
+            Before = ["polaris.service"];
+          };
+          Service = {
+            Type = "oneshot";
+            ExecStart = "${syncSteamGridKey}/bin/sync-steamgriddb-key";
+            RemainAfterExit = true;
+          };
+          Install.WantedBy = ["default.target"];
+        };
       };
     };
   };
