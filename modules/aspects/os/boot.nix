@@ -8,6 +8,7 @@
       };
       boot.loader.efi.canTouchEfiVariables = true;
       boot.kernelPackages = pkgs.linuxPackages_cachyos;
+      boot.tmp.cleanOnBoot = true;
       boot.zswap = {
         enable = true;
         compressor = "zstd";
