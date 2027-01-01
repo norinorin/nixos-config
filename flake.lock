@@ -1053,6 +1053,22 @@
     },
     "nixpkgs_7": {
       "locked": {
+        "lastModified": 1784497964,
+        "narHash": "sha256-vlHUuqAcbcH2RKmHbPiuQzbv1pnzzavXnI62RD0bqCU=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "241313f4e8e508cb9b13278c2b0fa25b9ca27163",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_8": {
+      "locked": {
         "lastModified": 1798271609,
         "narHash": "sha256-RyqXT19cGiIB62mtaHsO+FqelbvC+LbF0q211xQyCxY=",
         "owner": "nixos",
@@ -1067,7 +1083,7 @@
         "type": "github"
       }
     },
-    "nixpkgs_8": {
+    "nixpkgs_9": {
       "locked": {
         "lastModified": 1773821835,
         "narHash": "sha256-TJ3lSQtW0E2JrznGVm8hOQGVpXjJyXY2guAxku2O9A4=",
@@ -1142,6 +1158,27 @@
         "owner": "reizumii",
         "repo": "parfait",
         "type": "github"
+      }
+    },
+    "polaris": {
+      "inputs": {
+        "nixpkgs": "nixpkgs_7"
+      },
+      "locked": {
+        "lastModified": 1798608297,
+        "narHash": "sha256-lXNLCcNK+KsfmfjEcoA5tNyY3wJ24v+V73Se5XeTJZU=",
+        "ref": "refs/tags/v1.5.0.2",
+        "rev": "ff5e73beddc38429946591af8cba534add93354b",
+        "revCount": 2924,
+        "submodules": true,
+        "type": "git",
+        "url": "https://github.com/papi-ux/polaris"
+      },
+      "original": {
+        "ref": "refs/tags/v1.5.0.2",
+        "submodules": true,
+        "type": "git",
+        "url": "https://github.com/papi-ux/polaris"
       }
     },
     "pre-commit": {
@@ -1238,6 +1275,7 @@
         "nixpkgs-zotero": "nixpkgs-zotero",
         "noctalia": "noctalia",
         "parfait": "parfait",
+        "polaris": "polaris",
         "scroll": "scroll",
         "smooth-scroll": "smooth-scroll",
         "sops-nix": "sops-nix",
@@ -1273,7 +1311,7 @@
     "scroll": {
       "inputs": {
         "json_c": "json_c",
-        "nixpkgs": "nixpkgs_7",
+        "nixpkgs": "nixpkgs_8",
         "scroll-git": "scroll-git",
         "scroll-stable": "scroll-stable"
       },
@@ -1664,7 +1702,7 @@
     "wayland-pipewire-idle-inhibit": {
       "inputs": {
         "flake-parts": "flake-parts_4",
-        "nixpkgs": "nixpkgs_8",
+        "nixpkgs": "nixpkgs_9",
         "systems": "systems_3",
         "treefmt-nix": "treefmt-nix_2"
       },

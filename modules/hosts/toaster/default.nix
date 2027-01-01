@@ -40,8 +40,10 @@
       fonts
       theme
       multimedia
-      gaming
       specialisations
+
+      gaming
+      polaris
 
       # os
       audio

@@ -63,6 +63,7 @@
       url = "github:reizumii/parfait";
       flake = false;
     };
+    polaris.url = "git+https://github.com/papi-ux/polaris?ref=refs/tags/v1.5.0.2&submodules=1";
     scroll.url = "github:Diax170/scroll-flake";
     smooth-scroll = {
       url = "github:thomasschafer/smooth-scroll.hx";
