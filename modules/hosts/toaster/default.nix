@@ -74,7 +74,7 @@
       monitors
       sensors
       tablet
-      undervolt._.nvidia
+      gpu-optimisation._.nvidia
       tlp
       upower
       kanata
